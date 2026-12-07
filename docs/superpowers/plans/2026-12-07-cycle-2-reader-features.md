@@ -20,7 +20,7 @@
 
 ## Is cycle mein nahi
 
-- Reader feedback "page turn pe painting nahi badalti, upar aadha screen khaali" — F6 isme thoda madad karta hai; baaki (bade stage changes) lead designer ka next-cycle idea, Ideas sheet pe.
+- Reader feedback "page turn pe painting nahi badalti, upar aadha screen khaali" — Task 7 (T-013) page turn pe poora backdrop (upar ka aadha bhi) page ke saath khiskata hai; F6 thoda aur. Baaki bade stage changes (naye elements upar ke aadhe mein) lead designer ka next-cycle idea, Ideas sheet pe.
 - AI summary for F7 (spec: "no AI summary yet").
 - I2 tagging, Hindi book (Cycle 3).
 
@@ -44,8 +44,9 @@
 | 0 | Task 1 | akela, sabse pehle | `index.html`, `js/core/settings.js`, `js/reader/pages.js`, stubs, `tests/check.py`, `tests/screens.py` |
 | A | Task 2, Task 3, Task 4, Task 5 | Task 1 push hone ke baad, 4 worktrees parallel | T2: `js/reader/pages.js`, `css/base.css`, `tests/check_bugs.py` · T3: `js/features/last-time.js`, `css/last-time.css`, `tests/check_last_time.py` · T4: `js/stage/stage.js`, `js/stage/plates.js`, `js/reader/library.js`, `index.html` (sirf `#loading` block), `css/reader.css` (sirf loading section), `tests/check_open.py` · T5: `sprint/board.py`, `tests/test_board.py` |
 | B | Task 6 | Task 4 merge hone ke baad (dono `js/stage/stage.js` chhoote hain) | `js/features/surprises.js`, `js/stage/surprise-art.js`, `js/stage/stage.js`, `tests/check_surprises.py` |
+| C | Task 7 | Task 6 merge hone ke baad (wahi `js/stage/stage.js`; Task 4 ka queue aur Task 6 ka `Stage.surprise` bhi isi file mein) | `js/stage/stage.js`, `js/stage/brushes.js`, `js/stage/plates.js` (sirf mist step), `js/reader/pages.js` (sirf `goTo`), `css/reader.css` (sirf `.turn-next`/`.turn-prev`), `tests/check_sync.py` |
 
-Har worktree `sprint` ke latest commit se banta hai. Group A ke merge ke baad `sprint` pe `python tests/check.py` dobara, phir baseline re-capture (Cycle close dekho), phir Group B.
+Har worktree `sprint` ke latest commit se banta hai. Group A ke merge ke baad `sprint` pe `python tests/check.py` dobara, phir baseline re-capture (Cycle close dekho), phir Group B, phir Group C (akela, seedha `sprint` pe ya ek worktree).
 
 ## Review Focus (yeh cheezein sabse zyada tootne ka darr)
 
@@ -54,6 +55,7 @@ Har worktree `sprint` ke latest commit se banta hai. Group A ke merge ke baad `s
 3. **"Last time" card baar baar (F7):** `AR.openReader()` resize, font size aur Living Pages toggle pe bhi chalta hai. Card ek load mein sirf ek baar aaye. Task 3 test: card dismiss karke viewport resize → card wapas nahi aata.
 4. **Card mein aage ka text (F7):** last 2 sentences sirf saved page se *pehle* ke text se aayein. Task 3 test: card ka text book ke `[0, word)` text mein exact milta hai.
 5. **Surprise text ke upar ya Living Pages off mein (F6):** Living Pages off ya reduced motion → koi surprise nahi; har stroke text ke neeche (stage strip mein). Task 6 test: ambient off mein `AR.surprises.shown` khaali rehta hai; text ke neeche wala rule lead designer screenshots se sign off karega.
+6. **Page aur animation alag chalna (T-013):** walk, page flip aur scene fade ek hi time (`AR.TURN_MS * slow`) pe khatam hon; tez turns pe walk na chhoote, na peeche jama ho; wapas aao toh wahi view. Bedtime mein CSS flip bhi utna hi slow ho jitna walk. Task 7 test yeh sab ms mein naapta hai.
 
 ---
 
@@ -201,11 +203,56 @@ Rules (spec se): 8+ ghante baad wapas aana (`AR.lastSeenAtLoad > 0 && Date.now()
 - [ ] **Step 5:** Screens: `compare <scratchpad>/c2-base2 <new>` pass (screens reduced motion mein → koi surprise nahi). Tester 2: `replan(1)` ke saath har kind ka phone + laptop screenshot (beech animation mein), light/dark/bedtime; designer check kare ki surprise text ke upar nahi aur scene ke mood mein fit hai.
 - [ ] **Step 6:** Review (principal + designer), commit `feat: small surprises on the stage (F6)`, push.
 
+### Task 7: Page-turn sync — animation page ke saath (T-013, Group C — Task 6 merge ke baad)
+
+Owner: "Page ke saath sync — har page turn par animation saaf badle aur text ke saath chale, peeche na rahe ya alag na lage." Reader feedback (Cycle 1): page turn pe painting nahi badalti, sirf Father Brown chalta hai; upar ka aadha screen khaali lagta hai.
+
+**Aaj kyun alag lagta hai (code se naapa, commit `657e09e`):**
+- Walk `1600 * slow` ms (`js/stage/stage.js:124`), page flip CSS `.55s` (`css/reader.css` `.turn-next/.turn-prev`), text badalta hai 220 ms pe (`js/reader/pages.js:104`). Page 550 ms pe ruk jaata hai, Father Brown 1050 ms aur chalta hai (bedtime: 2560 vs 550, kyunki CSS aur 220 ms `slow` se scale nahi hote). Scene fade bhi `1600 * slow` (`stage.js:106`).
+- Backdrop plate kabhi nahi hilta: `drawPlate` hamesha `(0, 0)` pe (`stage.js:89-93`, "stays still"). Sirf `drawNear` (ghaas, ped, lamp — neeche ki patti) `view.offset` se khiskte hain (`figures.js:26-45`). Isliye upar ka aadha har page pe same.
+- Tez turns: `walk()` naya walk beech se shuru karta hai, `walkTo = view.offset + dir * STEP` (`stage.js:144`), page index se nahi. Beech mein kata walk → offset `i * STEP` nahi rehta; slider/jump `standAt(i)` (`stage.js:147`) `i * STEP` pe snap karta hai → wapas jaane pe alag view, aur jump pe jhatka. Purana `walkDone` (prepareNext) chupchaap overwrite.
+- Background paint queue walk ke beech bhi chalta hai (`stage.js:42-55`, comment ke ulat) → walk mein frame atakte hain. Task 4 isko "sirf jab walk na chal raha ho" se theek karta hai; lamba walk (1600 ms) queue ko bhi rokta hai.
+- Pending `render(i)` timers (`pages.js:104`) cancel nahi hote; flip restart hota hai par purana timer apne 220 ms pe hi chalta hai.
+
+**Files:**
+- Modify: `js/stage/brushes.js` (constants), `js/stage/stage.js` (walk, standAt, drawPlate, fade, `state`, `walkLog`, `slow()`), `js/stage/plates.js` (sirf mist step: seam pe wrap), `js/reader/pages.js` (sirf `goTo`), `css/reader.css` (sirf `.turn-next`/`.turn-prev` lines)
+- Test: `tests/check_sync.py`
+
+**Interfaces:**
+- Consumes: Task 4 ka queue (walk ke beech paint nahi), Task 6 ka `Stage.surprise` (mat chhuo), `AR.pageHooks`, `#bedToggle`, `#ambToggle`.
+- Produces:
+  - `AR.WORLD.FAR = 0.3` (backdrop parallax: near layer ka 0.3 guna) aur `AR.TURN_MS = 650` (`js/stage/brushes.js`). Ek page turn = 650 ms (bedtime 1040 ms): flip, walk, scene fade teeno.
+  - `Stage.slow() -> number` (1 ya 1.6).
+  - `Stage.walk(toIndex, done)` — signature badla (`dir` nahi, target page index). `walkFrom = view.offset` (beech mein ho toh wahi), `walkTo = toIndex * STEP`, `facing = Math.sign(walkTo - walkFrom) || facing`, duration `AR.TURN_MS * slow`. Pehle se walk chal raha ho toh pichla `walkDone` turant chalao (drop nahi), phir naya set. Reduced motion: `standAt(toIndex)` + `done()`.
+  - `Stage.standAt(i)` same (`view.offset = i * STEP`). Rule: aaram mein hamesha `view.offset === index * STEP`, kisi bhi raaste se aao.
+  - `drawPlate(g, alpha)`: `pan = (((view.offset * FAR) % WORLD_W) + WORLD_W) % WORLD_W`; `x = -pan * view.scale`; image do baar: `x` aur `x + p.width` (plate ek world width ka hai aur hills `sin` ki integer frequencies se bane → horizontally repeat hota hai). Fading plate pe bhi wahi pan. Ek page = `150 * 0.3 = 45` world units (phone 390 px pe ~29 px) — poora sky/hills/sea page ke saath khiskta hai.
+  - Scene fade: `AR.TURN_MS * slow` (aaj `1600 * slow`).
+  - `Stage.state() -> { offset, pan, walking: boolean, slow }`.
+  - `Stage.walkLog: Array<{ to, start, end, cut }>` (max 50, purane hatao): `start` = pehle `draw` frame ka `performance.now()` jisme yeh walk chala; `end` = frame jisme `t >= 1` (ya retarget ka waqt, `cut: true`).
+  - `plates.js` mist step: har mist blob jo `0` ya `WORLD_W` cross kare, `x ± WORLD_W` pe bhi paint (taaki repeat pe seam na dikhe). Baaki shapes already `[0, WORLD_W]` ke andar ya `-EDGE..W+EDGE` tak hain (disc-x max 470 + r 62 = 532).
+  - `pages.js` `goTo` animated raasta: `const ms = AR.TURN_MS * Stage.slow()`; `pageBox.style.setProperty("--turn-ms", ms + "ms")`; pichla render timer `clearTimeout`, naya `setTimeout(() => render(i), Math.round(ms * 0.4))` (40% = keyframe jahan page chhupa hai); ambient on → `Stage.walk(i, prepareNext)`. Jump raasta same (`standAt(i)`).
+  - `css/reader.css`: `.turn-next .page { animation: turnNext var(--turn-ms, 650ms) ease; ... }`, `.turn-prev` bhi. Keyframes same. Reduced motion: `base.css` ka `animation: none !important` aur `goTo` ka jump raasta (koi flip, koi walk nahi, offset/pan seedha naye page ka) — waise hi rahe.
+
+- [ ] **Step 1: Failing test** `tests/check_sync.py` (`run(browser)`, phone 390x844, `from check import PAGE, IGNORED, watch`). Reader kholo, `Stage.isPainted(AR.sceneNames)` ka wait, `STEP = AR.WORLD.STEP`. Har turn ke liye page change ka time hook se: `AR.pageHooks.push(() => __turns.push(performance.now()))`; flip end: `#page` pe `animationend` → `__ends.push(performance.now())`.
+  - **Sync:** ek ArrowRight, 1500 ms ruko. Aakhri `walkLog` entry: `start - turn <= 100` ms; `abs(end - animationend) <= 150` ms; `abs((end - start) - AR.TURN_MS) <= 150`. `Stage.state().offset === AR.reader.index * STEP`.
+  - **Upar ka aadha badla:** turn se pehle aur baad (walk khatam) `#pageBox` aur `.read-head` ko `visibility: hidden` karke `#stage` ka upar 45% screenshot (Pillow); mean abs pixel diff `> 2.0`. `Stage.state().pan` mein badlaav `== 45` (mod 600, `±0.5`).
+  - **Tez turns:** 6 baar ArrowRight, 80 ms gap; last press ke `AR.TURN_MS + 300` ms baad: `walkLog` mein 6 nayi entries (koi drop nahi), har entry ka `to` == `(k+1..k+6) * STEP`; aakhri entry `cut` nahi aur `end - lastTurn <= AR.TURN_MS + 150` (backlog nahi); `state().walking === false`; `offset === index * STEP`.
+  - **Wapas wahi view:** page `k` pe `state()` note karo; ArrowRight x3 (80 ms gap), ArrowLeft x3, settle → `offset` aur `pan` page `k` wale ke barabar. Slider se `k` pe jump bhi same `offset`/`pan`.
+  - **Bedtime:** `#fontBtn`, `#bedToggle` (on). ArrowRight → `getComputedStyle(#page).animationDuration` == `(AR.TURN_MS * 1.6 / 1000) + "s"`; walk `abs((end - start) - AR.TURN_MS * 1.6) <= 150` aur `abs(end - animationend) <= 150`. Bedtime wapas off.
+  - **Long tasks:** in sab turns mein PerformanceObserver longtask koi `> 300` ms nahi.
+  - **Reduced motion:** naya context `reduced_motion="reduce"`: ArrowRight → `#pageBox` pe `turn-next` nahi, `state().walking === false`, `offset === index * STEP`, `pan` naye page ka (`index * STEP * 0.3 % 600`).
+- [ ] **Step 2:** `python tests/check.py` → fail (`Stage.state`/`walkLog` nahi, walk 1600 ms, pan 0).
+- [ ] **Step 3:** Upar ke Interfaces implement karo. Sirf likhi hui jagah chhuo; `css/scenes.css` palette nahi. Sab drawing pehle jaisa p5.brush plate + `drawNear`; koi naya box/blur/glow nahi.
+- [ ] **Step 4:** `python tests/check.py` → `All checks passed.` (purana 60 ms-gap long-task check bhi.)
+- [ ] **Step 5:** Screens: look jaan-boojhke badla (har page ka backdrop pan, mist wrap) → compare nahi; baseline re-capture `python tests/screens.py capture <scratchpad>/c2-base3` (Cycle close mein). Tester 2: phone + laptop, light/dark/bedtime, ek page turn ka 3 frame (shuru, beech, end) screenshot + ek chhota screen recording agar ho sake; designer dekhe ki repeat seam (x = 0/600) nahi dikhta aur flip + walk saath khatam hote hain.
+- [ ] **Step 6:** Review (principal + designer), commit `feat: stage moves with the page turn (T-013)`, push. Sprint master board pe T-013 row ("Page-turn sync", owner ki line ke saath).
+
 ### Cycle 2 close
 
 - [ ] Group A ke chaaron worktrees `sprint` mein merge (no force-push); `python tests/check.py` → `All checks passed.`; `python tests/test_board.py` → `board ok`.
 - [ ] Baseline re-capture: `python tests/screens.py capture <scratchpad>/c2-base2` (Task 2 ne look badla). Task 6 isi se compare karega.
 - [ ] Task 6 (Group B), phir `sprint` pe poora `check.py`.
-- [ ] Testers: poora `check.py`; tester 2 phone + laptop screenshots (F7 card, loading screen, har surprise kind). ADHD reader persona run (phone, bedtime on, ek scene, 9-ghante seed se F7 bhi) → Reader reports sheet; researcher → Research sheet.
-- [ ] Board: T-007, T-008, T-009, B-001..B-005 Done (commit sha ke saath), Cycles mein retro row (Hinglish); Claude Sheet tracker mein mirror. `README.md` ki "How it works" table mein `js/features/` ki ek row (commit `docs: features folder in README`). `CLAUDE.md` commit nahi hoga (untracked).
+- [ ] Task 7 (Group C), phir `sprint` pe poora `check.py`; baseline re-capture `python tests/screens.py capture <scratchpad>/c2-base3` (Task 7 ne har page ka backdrop badla). Cycle 3 isi se compare karega.
+- [ ] Testers: poora `check.py`; tester 2 phone + laptop screenshots (F7 card, loading screen, har surprise kind, page turn ke 3 frames). ADHD reader persona run (phone, bedtime on, ek scene, 9-ghante seed se F7 bhi) → Reader reports sheet; researcher → Research sheet.
+- [ ] Board: T-007, T-008, T-009, T-013, B-001..B-005 Done (commit sha ke saath), Cycles mein retro row (Hinglish); Claude Sheet tracker mein mirror. `README.md` ki "How it works" table mein `js/features/` ki ek row (commit `docs: features folder in README`). `CLAUDE.md` commit nahi hoga (untracked).
 - [ ] `sprint` → `main` merge (`git merge --no-ff sprint`), `main` pe `check.py`, `main` push.
