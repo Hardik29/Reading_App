@@ -28,13 +28,33 @@ def run(browser):
     if not line or not want.startswith(line):
         problems.append(f"loadLine {line!r} is not the start of the first page {want[:60]!r}")
 
+    # the first scene was painted while the waiting screen drew frames; keep its pixels
+    first = page.evaluate("AR.reader.pages[AR.reader.index].scene.scene")
+    page.evaluate("""(id) => { const im = Stage.plate(id); im.loadPixels(); window.__first = Array.from(im.pixels); }""", first)
+
     # jump at once to the last text page while the rest still paints
     page.evaluate("""(() => { const s = document.getElementById('slider');
       s.value = AR.reader.pages.length - 1; s.dispatchEvent(new Event('input')); })()""")
     page.wait_for_function("Stage.isPainted(AR.sceneNames)", timeout=90000, polling=500)
-    page.wait_for_timeout(300)
-    worst = page.evaluate("Math.max(...Stage.paintLog)")
-    if not worst < 300:
-        problems.append(f"a paint step took {worst} ms (limit 300)")
+    page.wait_for_timeout(2500)
+    log = page.evaluate("Stage.paintLog")
+    if not log:
+        problems.append("paintLog is empty")
+    elif not max(log) < 300:
+        problems.append(f"a paint step took {max(log)} ms (limit 300)")
+    shown, wanted = page.evaluate("[Stage.current(), AR.reader.pages[AR.reader.index].scene.scene]")
+    if shown != wanted:
+        problems.append(f"stage shows {shown!r}, page wants {wanted!r}")
+
+    # painting again with no frames in between gives the same picture
+    diff = page.evaluate("""(id) => new Promise((done) => Stage.forget(id, () => {
+      const im = Stage.plate(id); im.loadPixels();
+      let sum = 0; const a = window.__first, b = im.pixels;
+      if (a.length !== b.length) { done(-1); return; }
+      for (let i = 0; i < a.length; i++) sum += Math.abs(a[i] - b[i]);
+      done(sum / a.length);
+    }))""", first)
+    if not 0 <= diff < 0.01:
+        problems.append(f"scene {first} painted twice differs (mean diff {diff})")
     ctx.close()
     return [f"[open] {p}" for p in problems]

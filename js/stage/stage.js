@@ -10,7 +10,8 @@
 //
 // Uses: AR.WORLD, AR.paletteFor, AR.plateSteps, AR.paint, AR.drawNear, AR.drawHero, AR.particles, the global `brush`.
 // Adds: window.Stage = { walk, standAt, setScene, prepare, paintFirst, paintRest, isPainted, paintLog,
-//   setWaiting, setAmbient, setBedtime, fit }.
+//   setWaiting, setAmbient, setBedtime, fit,
+//   plate, forget, current (the last three are for tests) }.
 window.AR = window.AR || {};
 {
   const { W: WORLD_W, GROUND, BOTTOM, STEP, EDGE } = AR.WORLD;
@@ -68,7 +69,7 @@ window.AR = window.AR || {};
         if (!ready || walkT >= 0) { runQueue(); return; }   // not yet, or Father Brown is walking
         runStep();
         runQueue();
-      }, waiting ? 4 : 250);
+      }, waiting ? 4 : (callbacks[queue[0]] ? 20 : 250));   // short gap when someone waits for this scene
     }
 
     function addToQueue(id, front) {
@@ -84,7 +85,7 @@ window.AR = window.AR || {};
     // the scene on screen, and the one we are waiting to fade to
     let pending = null;
     function showScene(id) {
-      fadeFrom = scene; fadeStart = p.millis(); scene = id;
+      fadeFrom = plates[scene] ? scene : null; fadeStart = p.millis(); scene = id;
       if (id === "release") AR.particles.clear();
       wake();
     }
@@ -222,6 +223,10 @@ window.AR = window.AR || {};
       // Paint these scenes in the background, after everything already queued.
       paintRest(ids) { ids.forEach((id) => addToQueue(id, false)); },
       paintLog,
+      // for tests: the painted plate of a scene, forget it so it paints again, the scene on screen
+      plate(id) { return plates[id]; },
+      forget(id, done) { delete plates[id]; window.Stage.prepare(id, done); },
+      current() { return scene; },
       setWaiting(on) {
         waiting = on;
         if (on) paper = getComputedStyle(document.documentElement).getPropertyValue("--paper").trim() || paper;

@@ -22,11 +22,14 @@ window.AR = window.AR || {};
 
   // A plate painted as a list of small steps. Run every step in order, then call finish().
   // Each step loads brush onto the plate and puts it back, so the main canvas can draw in between.
-  // The random stream is kept between steps, so the picture is the same however the steps are spaced.
+  // p5.brush shares p5's random generator, and every frame of the main canvas reseeds it. So each
+  // step seeds it again itself (seed of the scene + step number): the picture is the same
+  // however the steps are spaced.
   AR.plateSteps = function plateSteps(p, id, view) {
     const { scale, top } = view;
     const pal = AR.paletteFor(id);
-    let g = null, rng = 0, fence = null;
+    let g = null, fence = null;
+    const seed = id.length * 97 + 13;
     const steps = [];
 
     // After a step, ask the GPU to signal when it is done with it. idle() says if it is, without
@@ -47,13 +50,11 @@ window.AR = window.AR || {};
     }
 
     function step(fn) {
+      const k = steps.length;
       steps.push(() => {
         brush.load(g);
-        const outer = p._lcg_random_state;
-        p._lcg_random_state = rng;
+        p.randomSeed(seed + k);
         try { fn(); } finally {
-          rng = p._lcg_random_state;
-          p._lcg_random_state = outer;
           brush.load();
           markGpu();
         }
@@ -85,12 +86,10 @@ window.AR = window.AR || {};
       });
     }
 
-    // world transform and the plate's own random seed (a step that paints nothing)
+    // world transform (a step that paints nothing)
     step(() => {
       g.scale(scale);
       g.translate(0, -top);
-      p.randomSeed(id.length * 97 + 13);
-      rng = p._lcg_random_state;
     });
 
     // stars (night scenes)
@@ -159,7 +158,9 @@ window.AR = window.AR || {};
       steps,
       idle,
       finish() {
+        brush.load(g);
         g.pop();
+        brush.load();
         // Keep a still image, not the WEBGL canvas: p5 copies a canvas to the GPU on every
         // frame it is shown, but an image only once. This keeps page turns smooth.
         const img = g.get();
@@ -167,7 +168,17 @@ window.AR = window.AR || {};
         g = null;
         return img;
       },
-      abort() { if (g) g.remove(); g = null; fence = null; },
+      abort() {
+        if (!g) return;
+        const gl = g.drawingContext;
+        if (fence) gl.deleteSync(fence);
+        fence = null;
+        brush.load(g);
+        g.pop();
+        brush.load();
+        g.remove();
+        g = null;
+      },
     };
   };
 
