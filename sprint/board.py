@@ -6,6 +6,7 @@
 #   python sprint/board.py list <sheet> [key=value ...]
 # Env BOARD_PATH overrides the default file.
 import os
+import re
 import sys
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font
@@ -46,6 +47,8 @@ def parse(pairs):
     # ["a=b", "c=d"] -> {"a": "b", "c": "d"}
     out = {}
     for p in pairs:
+        if "=" not in p:
+            sys.exit("expected key=value, got '%s'" % p)
         key, _, val = p.partition("=")
         out[key] = val
     return out
@@ -58,7 +61,12 @@ def check_cols(name, values):
 
 
 def next_id(ws, prefix):
-    nums = [int(str(r[0]).split("-")[1]) for r in ws.iter_rows(min_row=2, values_only=True) if r[0]]
+    # Only cells shaped like X-N count; stray values (notes, blanks) are skipped.
+    nums = []
+    for r in ws.iter_rows(min_row=2, values_only=True):
+        m = re.match(r"^[A-Z]-(\d+)$", str(r[0] or ""))
+        if m:
+            nums.append(int(m.group(1)))
     return "%s-%03d" % (prefix, max(nums, default=0) + 1)
 
 
@@ -107,12 +115,16 @@ def main():
     if cmd == "init":
         init()
         return
+    if not os.path.exists(PATH):
+        sys.exit("board file not found: %s (run: python sprint/board.py init)" % PATH)
     if len(args) < 2 or args[1] not in SHEETS:
         sys.exit("need a sheet name: %s" % list(SHEETS))
     name = args[1]
     if cmd == "add":
         add(name, parse(args[2:]))
     elif cmd == "set":
+        if len(args) < 3:
+            sys.exit("usage: board.py set <sheet> <ID> key=value ...")
         set_row(name, args[2], parse(args[3:]))
     elif cmd == "list":
         list_rows(name, parse(args[2:]))
@@ -120,4 +132,5 @@ def main():
         sys.exit("unknown command " + cmd)
 
 
-main()
+if __name__ == "__main__":
+    main()
