@@ -8,9 +8,9 @@
 //   Father Brown, birds and leaves on top. A fixed random seed keeps his strokes steady.
 // - Scene colours come from css/scenes.css via AR.paletteFor, so the palette lives in one place.
 //
-// Uses: AR.WORLD, AR.paletteFor, AR.plateSteps, AR.paint, AR.drawNear, AR.drawHero, AR.particles, the global `brush`.
+// Uses: AR.WORLD, AR.paletteFor, AR.plateSteps, AR.paint, AR.drawNear, AR.drawHero, AR.particles, AR.surpriseArt, the global `brush`.
 // Adds: window.Stage = { walk, standAt, setScene, prepare, paintFirst, paintRest, isPainted, paintLog,
-//   setWaiting, setAmbient, setBedtime, fit,
+//   setWaiting, setAmbient, surprise, setBedtime, fit,
 //   plate, forget, current (the last three are for tests) }.
 window.AR = window.AR || {};
 {
@@ -21,7 +21,7 @@ window.AR = window.AR || {};
   const sketch = (p) => {
     brush.instance(p);
 
-    const view = { scale: 1, top: 0, offset: 0 };  // scale: pixels per world unit; top: world y at the top of the screen; offset: how far the world has scrolled
+    const view = { scale: 1, top: 0, offset: 0, textBottom: 0 };  // scale: pixels per world unit; top: world y at the top of the screen; offset: how far the world has scrolled; textBottom: world y of the page text's bottom edge
     let facing = 1;
     let walkT = -1;       // walk progress 0..1, or -1 when standing
     let walkFrom = 0, walkTo = 0, walkStart = 0, walkDone = null;
@@ -33,6 +33,7 @@ window.AR = window.AR || {};
     let paper = "#f4efe4"; // page colour behind the waiting screen (read from --paper)
     const plates = {};    // scene id -> painted image
     let nextBird = 0, nextLeaf = 0;
+    let surprise = null;  // F6: the one small surprise alive now, { kind, born, life }
 
     // Paint plates in the background, one small step per tick (never during a walk).
     const queue = [];     // scene ids still to paint, next first
@@ -106,7 +107,7 @@ window.AR = window.AR || {};
     };
 
     // Only redraw while something moves; otherwise the canvas rests.
-    const busy = () => walkT >= 0 || fadeFrom !== null || AR.particles.count() > 0 || (waiting && !reduceMotion);
+    const busy = () => walkT >= 0 || fadeFrom !== null || AR.particles.count() > 0 || surprise !== null || (waiting && !reduceMotion);
     function wake() { if (ready && !p.isLooping()) p.loop(); }
 
     // Every second: start a bird or leaf now and then (this wakes the canvas).
@@ -120,6 +121,8 @@ window.AR = window.AR || {};
     function measureWorld() {
       view.scale = p.width / WORLD_W;
       view.top = BOTTOM - p.height / view.scale;
+      const box = document.getElementById("pageBox").getBoundingClientRect();   // F6: surprises are drawn below the text
+      view.textBottom = view.top + (box.bottom - stageEl.getBoundingClientRect().top) / view.scale;
     }
 
     // The painted backdrop stays still.
@@ -185,6 +188,11 @@ window.AR = window.AR || {};
       }
       AR.drawNear(p, pal, view);
       AR.drawHero(p, pal, { swing, bob, facing });
+      // F6: a small surprise on top, drawn only here in the frame (never between plate steps)
+      if (surprise) {
+        const t = (now - surprise.born) / surprise.life;
+        if (t >= 1) surprise = null; else AR.surpriseArt.draw(p, pal, surprise.kind, t, view);
+      }
       p.pop();
       if (!busy()) p.noLoop();
     };
@@ -233,7 +241,16 @@ window.AR = window.AR || {};
         wake();
       },
       isPainted(ids) { return ids.every((id) => plates[id]); },
-      setAmbient(on) { ambientOn = on; if (!on) AR.particles.clear(); wake(); },
+      setAmbient(on) { ambientOn = on; if (!on) { AR.particles.clear(); surprise = null; } wake(); },
+      // F6: start one small surprise (fox, lamp, flock, star). false if it would not show: ambient off, reduced motion, busy, or no lamp here.
+      surprise(kind) {
+        if (!ready || !ambientOn || reduceMotion || waiting || surprise || !AR.surpriseArt.LIFE[kind]) return false;
+        if (kind === "lamp" && AR.paletteFor(pending || scene).lampOp <= 0.05) return false;
+        measureWorld();   // the text may have changed size since the last frame
+        surprise = { kind, born: p.millis(), life: AR.surpriseArt.LIFE[kind] * slow };
+        wake();
+        return true;
+      },
       // Bedtime: slower walks and fades, and birds and leaves come about 2.5 times less often.
       setBedtime(on) { slow = on ? 1.6 : 1; },
       fit() {
