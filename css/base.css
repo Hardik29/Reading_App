@@ -1,0 +1,53 @@
+/*
+  VOICE   a calm reading app: library, preparing screen, and a page with the scene fading up from the bottom
+  IDEA    the book page, with a small stage at its foot where the hero walks as pages turn
+  PICTURE big sun or moon disc, layered flat hills, the sea, one small silhouette (Father Brown)
+  COLOUR  cream and sea-green by day, orange-red twilight, leaden grey, deep night blue, warm orange end
+  TYPE    Literata for the story, Jost for small labels
+*/
+
+/* Base: theme, html/body, one app column, shared buttons and icons, the reader menu, reduced motion. */
+/* Note: theme-dark, .menu*, #sizeLabel and reduced-motion rules now load before scenes/reader CSS; safe because none overlap (theme-dark 0,2,0 beats :root; reduced-motion uses !important). */
+
+:root[data-theme=dark] { color-scheme: dark; --paper: #1b1a17; --ink: #e9e2d3; --muted: #a49b8b; --line: rgba(233, 226, 211, .14); --accent: #8fb8a8; }
+:root[data-theme=light] { color-scheme: light; }
+
+
+* { box-sizing: border-box; min-width: 0; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.5 "Jost", system-ui, sans-serif; }
+button { font: 500 15px/1 "Jost", system-ui, sans-serif; color: var(--ink); cursor: pointer; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.icon { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.icon.solid { fill: currentColor; stroke: none; }
+.muted { color: var(--muted); margin: 0; }
+.small { font-size: 13px; }
+
+/* one app column, phone-sized, centred on big screens */
+.view { display: none; max-width: 560px; margin: 0 auto; }
+body[data-view=library] #library, body[data-view=prepare] #prepare { display: block; }
+body[data-view=read] #read { display: grid; }
+body[data-view=read] { overflow: hidden; }
+
+.icon-btn { width: 44px; height: 44px; border: 0; border-radius: 22px; background: transparent; color: inherit; display: grid; place-items: center; flex: none; }
+.icon-btn:hover { background: var(--line); }
+.primary { display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 20px; border: 0; border-radius: 12px;
+  background: #26453b; color: #f6f1e5; font-weight: 500; }
+.primary .icon { width: 16px; height: 16px; }
+.primary.wide { width: 100%; justify-content: center; height: 52px; font-size: 17px; border-radius: 14px; }
+
+/* reader menu */
+.menu-row small { color: var(--muted); font-size: 12px; }
+.menu { position: absolute; color: var(--ink); right: 10px; top: 58px; width: 250px; padding: 8px 14px; border-radius: 16px;
+  background: var(--paper); box-shadow: 0 10px 30px rgba(0, 0, 0, .18); }
+.menu[hidden] { display: none; }
+.menu-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 48px; font-size: 15px; }
+.menu-row + .menu-row { border-top: 1px solid var(--line); }
+.menu-row > span:first-child { flex: 1; }
+.menu-row button { width: 40px; height: 40px; border: 0; border-radius: 20px; background: var(--line); }
+#sizeLabel { font-size: 13px; color: var(--muted); min-width: 36px; text-align: center; }
+.menu input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--accent); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

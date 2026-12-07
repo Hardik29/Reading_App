@@ -1,10 +1,10 @@
-"""Turn the public-domain story text into story.js for the reader.
+"""Turn the public-domain story text into data/story.js for the reader.
 
 This is the tiny MVP version of the "preparation pipeline": the text is kept
 as written, and each scene change is tagged by hand at the paragraph where it
 starts. Later an LLM can produce the same SCENES list automatically.
 
-Usage: python build_story.py <chesterton-brown.txt> <output story.js>
+Usage: python build_story.py <chesterton-brown.txt> <output data/story.js>
 """
 import json
 import re

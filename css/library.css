@@ -1,0 +1,45 @@
+/* Library shelf and the preparing screen. */
+
+/* ---------- library ---------- */
+.app-head { display: flex; align-items: center; justify-content: space-between; padding: 22px 22px 10px; }
+.logo { display: flex; align-items: center; gap: 10px; font: 500 20px/1.1 "Jost", sans-serif; }
+.logo .leaf { width: 30px; height: 30px; color: var(--accent); }
+.tabs { display: flex; gap: 26px; padding: 0 22px; border-bottom: 1px solid var(--line); }
+.tabs button { border: 0; background: none; padding: 12px 0; color: var(--muted); font-size: 16px; border-bottom: 2px solid transparent; }
+.tabs button[aria-selected=true] { color: var(--ink); border-bottom-color: var(--ink); }
+.shelf { padding: 22px; }
+.book-card { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 18px; align-items: start; }
+.book-card[hidden] { display: none; }
+.cover { width: 120px; height: 170px; border-radius: 8px; box-shadow: 0 8px 22px rgba(38, 35, 30, .18); display: block; }
+.cover.small { width: 76px; height: 108px; border-radius: 6px; }
+.info h2 { font: 500 22px/1.2 "Jost", sans-serif; margin: 6px 0 4px; }
+.kind { margin: 0 0 12px; color: var(--muted); font-size: 14px; }
+.badge { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 6px; padding: 5px 12px; border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 16%, var(--paper)); color: var(--accent); font-size: 14px; }
+.badge .icon { width: 16px; height: 16px; stroke-width: 2.2; }
+.progress-text { margin: 0 0 14px; font-size: 14px; color: var(--muted); }
+.streak-text { margin: -8px 0 14px; font-size: 13px; color: var(--muted); }
+.actions { display: flex; align-items: center; gap: 8px; }
+.more { width: 44px; height: 44px; border: 0; border-radius: 22px; background: none; display: grid; place-items: center; }
+.more:hover { background: var(--line); }
+.empty { color: var(--muted); text-align: center; padding: 40px 0; }
+
+/* ---------- preparing ---------- */
+.prep { padding: 4px 26px 30px; }
+.prep-top { display: flex; gap: 16px; align-items: center; margin-bottom: 26px; }
+.prep-top h2 { font: 500 21px/1.2 "Jost", sans-serif; margin: 0 0 4px; }
+.steps { list-style: none; margin: 0 0 26px; padding: 0; display: grid; gap: 16px; }
+.steps li { display: flex; gap: 14px; align-items: flex-start; }
+.steps .check { width: 24px; height: 24px; flex: none; }
+.steps .check circle { fill: #26453b; stroke: none; }
+.steps .check path { stroke: #f6f1e5; stroke-width: 2.2; }
+.steps b { display: block; font-weight: 500; font-size: 16px; }
+.steps span { font-size: 13px; color: var(--muted); }
+.bar-row { display: flex; justify-content: space-between; font-size: 14px; margin-bottom: 6px; }
+.meter { height: 10px; border-radius: 6px; background: var(--line); overflow: hidden; margin-bottom: 22px; }
+.meter i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 6px; transition: width 1s; }
+.ready-box { text-align: center; padding: 16px; border-radius: 14px; margin-bottom: 12px;
+  background: color-mix(in srgb, var(--accent) 12%, var(--paper)); }
+.ready-box p { margin: 0 0 4px; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 18px; font-weight: 500; }
+.ready-box span { font-size: 13px; color: var(--muted); }
+.prep .small { text-align: center; margin-bottom: 18px; }
