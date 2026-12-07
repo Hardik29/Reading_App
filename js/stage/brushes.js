@@ -1,17 +1,17 @@
 // Small p5.brush helpers and shape point lists shared by the plates and the figures.
 // Uses: the global `brush` (p5.brush).
-// Adds: AR.WORLD (world sizes; FAR = how far the backdrop moves compared with the near layer), AR.TURN_MS (one page turn), and AR.paint = { fillShape, washShape, strokeLine, circlePts, blobPts, hillPoints }.
+// Adds: AR.WORLD (world sizes; PW and PAN_MAX = the wider plate and how far the backdrop may pan), AR.TURN_MS (one page turn), and AR.paint = { fillShape, washShape, strokeLine, circlePts, blobPts, hillPoints }.
 window.AR = window.AR || {};
 (() => {
   // World units: the stage is WORLD_W across; GROUND is the ground line, BOTTOM the lowest y shown.
-  const WORLD = { W: 600, GROUND: 470, BOTTOM: 560, STEP: 150, EDGE: 200, FAR: 0.3 };
+  const WORLD = { W: 600, GROUND: 470, BOTTOM: 560, STEP: 150, EDGE: 200, FAR: 0.3, PW: 900, PAN_MAX: 300 };   // PW: a painted plate is 1.5 worlds wide; the backdrop pans inside it, up to PAN_MAX
   AR.WORLD = WORLD;
   AR.TURN_MS = 650;   // one page turn: the flip, the walk and the scene fade all take this long (times 1.6 at bedtime)
 
   function hillPoints(baseY, amp, waves) {
     const pts = [];
-    // drawn well past both edges, so the plate's sides join without a seam when it repeats
-    for (let x = -WORLD.EDGE; x <= WORLD.W + WORLD.EDGE; x += 12) {
+    // drawn well past both edges of the (wide) plate
+    for (let x = -WORLD.EDGE; x <= WORLD.PW + WORLD.EDGE; x += 12) {
       let y = baseY;
       for (const [f, a, ph] of waves) y -= amp * a * Math.sin((2 * Math.PI * f * x) / WORLD.W + ph);
       pts.push([x, y]);

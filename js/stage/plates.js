@@ -4,7 +4,7 @@
 //       view = { scale, top, offset }. Painting in steps lets the stage paint between frames.
 window.AR = window.AR || {};
 (() => {
-  const { W: WORLD_W, GROUND, BOTTOM, EDGE } = AR.WORLD;
+  const { PW, GROUND, BOTTOM, EDGE } = AR.WORLD;   // PW: the plate is 1.5 worlds wide (the backdrop pans inside it)
   const { fillShape, circlePts, blobPts, hillPoints, strokeLine } = AR.paint;
 
   function paintHouse(p, x, y, w, h, pal) {
@@ -63,7 +63,7 @@ window.AR = window.AR || {};
 
     // setup (the plate itself is made in the first step, so brush.load(g) has something to load)
     steps.push(() => {
-      g = p.createGraphics(p.width, p.height, p.WEBGL);
+      g = p.createGraphics(Math.round(p.width * PW / AR.WORLD.W), p.height, p.WEBGL);
       g.pixelDensity(p.pixelDensity());
       brush.load(g);
       g.background(pal.skyBottom);
@@ -97,7 +97,7 @@ window.AR = window.AR || {};
       if (pal.starOp <= 0.05) return;
       g.noStroke();
       for (let i = 0; i < 70; i++) {
-        const sx = (i * 137) % WORLD_W, sy = 300 - ((i * 89) % (300 - top));
+        const sx = (i * 137) % PW, sy = 300 - ((i * 89) % (300 - top));
         g.fill(255, 255 * pal.starOp * (0.4 + (i % 3) * 0.3));
         g.circle(sx, sy, 1.2 + (i % 3) * 0.6);
       }
@@ -113,22 +113,22 @@ window.AR = window.AR || {};
       const cc = p.color(pal.cloud);
       for (const [x, y, s] of cloudSpots) {
         if (y < top - 40) continue;
-        fillShape(blobPts(x, y, 70 * s, 22 * s), cc, 150 * pal.cloudOp, 0.25);
+        fillShape(blobPts(x * 1.5, y, 70 * s, 22 * s), cc, 150 * pal.cloudOp, 0.25);
       }
     });
 
     // far hills, sea, sea strokes
-    step(() => fillShape(hillPoints(345, 46, [[1, 0.7, 0.3], [3, 0.3, 1.4]]).concat([[WORLD_W + EDGE, 400], [-EDGE, 400]]), pal.far, 220));
-    step(() => fillShape([[-EDGE, 372], [WORLD_W + EDGE, 372], [WORLD_W + EDGE, 455], [-EDGE, 455]], pal.sea, 235, 0.03));
+    step(() => fillShape(hillPoints(345, 46, [[1, 0.7, 0.3], [3, 0.3, 1.4]]).concat([[PW + EDGE, 400], [-EDGE, 400]]), pal.far, 220));
+    step(() => fillShape([[-EDGE, 372], [PW + EDGE, 372], [PW + EDGE, 455], [-EDGE, 455]], pal.sea, 235, 0.03));
     step(() => {
       for (let i = 0; i < 9; i++) {
-        const y = 381 + i * 7, x = (i * 97) % 500;
+        const y = 381 + i * 7, x = (i * 97) % 750;
         strokeLine("2H", pal.shimmer, 1, x, y, x + 40 + (i * 31) % 70, y + 1);
       }
     });
 
     // mid hills and houses
-    step(() => fillShape(hillPoints(432, 16, [[2, 0.6, 2.1], [5, 0.4, 0.2]]).concat([[WORLD_W + EDGE, 480], [-EDGE, 480]]), pal.mid, 235));
+    step(() => fillShape(hillPoints(432, 16, [[2, 0.6, 2.1], [5, 0.4, 0.2]]).concat([[PW + EDGE, 480], [-EDGE, 480]]), pal.mid, 235));
     step(() => {
       paintHouse(p, 130, 434, 64, 40, pal);
       paintHouse(p, 232, 436, 44, 30, pal);
@@ -152,7 +152,7 @@ window.AR = window.AR || {};
     });
 
     // ground (the trees, lamp post and grass are drawn each frame: see AR.drawNear)
-    step(() => fillShape(hillPoints(GROUND, 3, [[1, 1, 0]]).concat([[WORLD_W + EDGE, BOTTOM + 10], [-EDGE, BOTTOM + 10]]), pal.ground, 250, 0.02));
+    step(() => fillShape(hillPoints(GROUND, 3, [[1, 1, 0]]).concat([[PW + EDGE, BOTTOM + 10], [-EDGE, BOTTOM + 10]]), pal.ground, 250, 0.02));
 
     return {
       steps,

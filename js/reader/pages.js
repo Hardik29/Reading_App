@@ -1,6 +1,6 @@
 // Showing a page, turning pages, and moving between scenes.
 // Uses: AR.TURN_MS, AR.settings, AR.save, AR.streak, AR.story, AR.words, AR.scenes, AR.pieceEl, AR.$, AR.root, Stage.*.
-// Adds: AR.bookTitle, AR.teaserFor(ep), AR.reader = { pages, index }, AR.render(i), AR.goTo(i, animate, walkOnJump),
+// Adds: AR.panFor(i) -> { pan, run }, AR.bookTitle, AR.teaserFor(ep), AR.reader = { pages, index }, AR.render(i), AR.goTo(i, animate, walkOnJump),
 //       AR.pageHooks (callbacks (i, old, animate) run at the end of goTo), AR.next(), AR.prev(), AR.nextScene(), AR.prevScene().
 window.AR = window.AR || {};
 (() => {
@@ -70,6 +70,18 @@ window.AR = window.AR || {};
       <p class="hint">Swipe up for the next scene</p></div>`;
     pageEl.querySelector(".teaser").textContent = AR.teaserFor(pg.ep);
     pageEl.querySelector(".streak").textContent = AR.streak.doneToday() ? `Today's scene done · ${AR.streak.current()}-day streak` : "";
+  }
+
+  // Where the backdrop sits on page i. The plate is 1.5 worlds wide, so it pans inside one scene (a run of pages
+  // with the same scene id) and never wraps: pan = min(PAN_MAX, perPage * pages since the run began).
+  // run = the first page of that run; a new run starts at pan 0.
+  function panFor(i) {
+    const pages = reader.pages, id = pages[i].scene.scene;
+    let start = i, end = i;
+    while (start > 0 && pages[start - 1].scene.scene === id) start--;
+    while (end < pages.length - 1 && pages[end + 1].scene.scene === id) end++;
+    const perPage = Math.min(45, AR.WORLD.PAN_MAX / Math.max(1, end - start));
+    return { pan: Math.min(AR.WORLD.PAN_MAX, perPage * (i - start)), run: start };
   }
 
   function applyScene(entry) {
@@ -144,6 +156,7 @@ window.AR = window.AR || {};
 
   AR.render = render;
   AR.goTo = goTo;
+  AR.panFor = panFor;
   AR.next = next;
   AR.prev = prev;
   AR.nextScene = nextScene;

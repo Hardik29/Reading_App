@@ -44,18 +44,20 @@ def band_rows(page):
     return round((310 - top) * scale), round((372 - top) * scale)
 
 
-def seam_ratio(page):
-    """Jump across the column where two copies of the backdrop meet, compared with the median jump
-    between neighbouring columns of the hills and sea. A hard cut (the plate's edge showing) makes this
-    far bigger than 1; smooth art stays near 1. (The sun and houses add their own edges elsewhere,
-    so only the meeting column is looked at.)"""
+def hills_shot(page):
+    """The far hills and the top of the sea only (world y 310..372): the backdrop, with none of the near layer."""
     y0, y1 = band_rows(page)
-    pan = page.evaluate("Stage.state().offset * AR.WORLD.FAR")
-    seam = round((600 * (int(pan // 600) + 1) - pan) * 390 / 600)   # screen x where one copy ends and the next starts
     page.add_style_tag(content="#pageBox, .read-head { visibility: hidden !important; }")
     png = page.screenshot(clip={"x": 0, "y": y0, "width": 390, "height": y1 - y0})
     page.evaluate("document.querySelector('style:last-of-type').remove()")
-    im = Image.open(io.BytesIO(png)).convert("RGB")
+    return Image.open(io.BytesIO(png)).convert("RGB")
+
+
+def edge_ratio(page):
+    """Jump between the two right-most columns of the hills and sea, compared with the median jump between
+    neighbouring columns. At the biggest pan the right edge of the plate sits at the screen edge: a plate that
+    ended early (a blank strip, a cut) makes this far bigger than 1; smooth art stays near 1."""
+    im = hills_shot(page)
     w, h = im.size
     px = im.load()
     jumps = []
@@ -66,8 +68,7 @@ def seam_ratio(page):
             total += abs(a[0] - b[0]) + abs(a[1] - b[1]) + abs(a[2] - b[2])
         jumps.append(total / (3 * h))
     median = max(sorted(jumps)[len(jumps) // 2], 0.5)
-    at = max(jumps[max(0, seam - 2):seam + 2])
-    return at / median, seam
+    return max(jumps[-3:]) / median
 
 
 def set_bedtime(page, on):
@@ -92,6 +93,7 @@ def run(browser):
 
     # one turn: start, end, duration
     before_img = top_shot(page)
+    before_hills = hills_shot(page)
     before = page.evaluate("Stage.state()")
     page.keyboard.press("ArrowRight")
     page.wait_for_timeout(1500)
@@ -110,37 +112,48 @@ def run(browser):
     if st[0]["offset"] != st[1] * step:
         problems.append(f"offset {st[0]['offset']} is not index {st[1]} * {step}")
 
-    # the stage band changes and the backdrop pans by 45 world units
+    # the stage band changes, and the backdrop alone (far hills and sea, no near layer) changes too
     diff = sum(ImageStat.Stat(ImageChops.difference(before_img, top_shot(page))).mean) / 3
-    pan = (st[0]["pan"] - before["pan"]) % 600
-    print(f"[sync] stage band diff {diff:.2f}, pan {pan:.1f}")
+    hills = sum(ImageStat.Stat(ImageChops.difference(before_hills, hills_shot(page))).mean) / 3
+    pan = st[0]["pan"] - before["pan"]
+    want_pan = page.evaluate(f"AR.panFor({st[1]}).pan - AR.panFor({st[1] - 1}).pan")
+    print(f"[sync] stage band diff {diff:.2f}, hills and sea only diff {hills:.2f}, pan {pan:.1f}")
     if diff <= 2.0:
         problems.append(f"stage band barely changed on a page turn (mean diff {diff:.2f}, need > 2.0)")
-    if abs(pan - 45) > 0.5:
-        problems.append(f"backdrop pan moved {pan:.1f}, want 45")
+    if hills <= 2.0:
+        problems.append(f"far hills and sea barely changed on a page turn (mean diff {hills:.2f}, need > 2.0)")
+    if abs(pan - want_pan) > 0.01 or pan <= 0:
+        problems.append(f"backdrop pan moved {pan:.2f}, want {want_pan:.2f} (more than 0)")
 
-    # no seam where two copies of the backdrop meet, at several pans
-    for i in (3, 5, 7):
-        page.evaluate(f"AR.goTo({i}, false)")
-        page.wait_for_timeout(600)
-        ratio, seam = seam_ratio(page)
-        print(f"[sync] page {i}: seam at x={seam}, jump {ratio:.1f}x the median")
-        if ratio > 4:
-            problems.append(f"backdrop seam at x={seam} on page {i}: jump {ratio:.1f}x the median (limit 4)")
+    # the pan never goes past PAN_MAX, so the plate's right edge never comes into view
+    pans = page.evaluate("AR.reader.pages.map((_, i) => AR.panFor(i).pan)")
+    most = max(pans)
+    if most > 300 or min(pans) < 0:
+        problems.append(f"backdrop pan out of range: {min(pans)}..{most} (allowed 0..300)")
+    far = pans.index(most)   # the first page with the biggest pan: the edge of the plate is at the screen edge
+    page.evaluate(f"AR.goTo({far}, false)")
+    page.wait_for_timeout(800)
+    ratio = edge_ratio(page)
+    print(f"[sync] page {far}: pan {page.evaluate('Stage.state().pan')}, right edge jump {ratio:.1f}x the median")
+    if ratio > 4:
+        problems.append(f"plate right edge shows on page {far}: jump {ratio:.1f}x the median (limit 4)")
     page.evaluate("AR.goTo(%d, false)" % (st[1]))
     page.wait_for_timeout(300)
 
     # fast turns: 6 presses, 80 ms apart; none dropped, none backlogged
     k = page.evaluate("AR.reader.index")
-    n0 = len(page.evaluate("Stage.walkLog"))
+    n0 = page.evaluate("Stage.walkCount")
     for _ in range(6):
         page.keyboard.press("ArrowRight")
         page.wait_for_timeout(80)
     last_turn = page.evaluate("__turns[__turns.length - 1]")
     page.wait_for_timeout(turn_ms + 300)
     log = page.evaluate("Stage.walkLog")
-    new = log[n0:] if len(log) < 50 else log[-6:]
-    if len(new) != 6:
+    new = log[-6:]
+    started = page.evaluate("Stage.walkCount") - n0   # walkLog keeps only 50, so count the walks separately
+    if started != 6:
+        problems.append(f"fast turns: {started} walks started, want 6")
+    elif len(new) != 6:
         problems.append(f"fast turns: {len(new)} walk entries, want 6")
     else:
         if [e["to"] for e in new] != [(k + j) * step for j in range(1, 7)]:
@@ -160,13 +173,13 @@ def run(browser):
         page.wait_for_timeout(80)
     settle(page)
     back = page.evaluate("[Stage.state(), AR.reader.index]")
-    if back[1] != 5 or back[0]["offset"] != ref["offset"] or abs(back[0]["pan"] - ref["pan"]) > 0.01:
+    if back[1] != 5 or back[0]["offset"] != ref["offset"] or back[0]["pan"] != ref["pan"]:
         problems.append(f"after 3 right and 3 left: {back}, wanted {ref} at page 5")
     page.evaluate("AR.goTo(9, false)")
     page.evaluate("var s = document.getElementById('slider'); s.value = 6; s.dispatchEvent(new Event('input'))")
     settle(page)
     jump = page.evaluate("[Stage.state(), AR.reader.index]")
-    if jump[1] != 5 or jump[0]["offset"] != ref["offset"] or abs(jump[0]["pan"] - ref["pan"]) > 0.01:
+    if jump[1] != 5 or jump[0]["offset"] != ref["offset"] or jump[0]["pan"] != ref["pan"]:
         problems.append(f"after a slider jump to page 5: {jump}, wanted {ref}")
 
     # bedtime: everything takes 1.6 times as long
@@ -198,7 +211,7 @@ def run(browser):
     r = page.evaluate("[document.getElementById('pageBox').className, Stage.state(), AR.reader.index]")
     if "turn-next" in r[0] or r[1]["walking"] or r[1]["offset"] != r[2] * step:
         problems.append(f"reduced motion: {r}")
-    want = (r[2] * step * 0.3) % 600
+    want = page.evaluate(f"AR.panFor({r[2]}).pan")
     if abs(r[1]["pan"] - want) > 0.01:
         problems.append(f"reduced motion: pan {r[1]['pan']}, want {want}")
     page.context.close()

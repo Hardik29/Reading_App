@@ -4,13 +4,13 @@
 // - Each scene is painted ONCE into its own "plate" (AR.plateSteps). Painting is slow, so it
 //   is cut into small steps: one step per tick, never during a walk, so reading stays smooth.
 //   Opening the book paints only the first scene (Stage.paintFirst); the rest follow in the background.
-// - Every frame we show the plate (it pans slowly while Father Brown walks), then brush
+// - Every frame we show the plate (1.5 worlds wide; it pans inside its scene while Father Brown walks), then brush
 //   Father Brown, birds and leaves on top. A fixed random seed keeps his strokes steady.
 // - Scene colours come from css/scenes.css via AR.paletteFor, so the palette lives in one place.
 //
-// Uses: AR.WORLD, AR.TURN_MS, AR.paletteFor, AR.plateSteps, AR.paint, AR.drawNear, AR.drawHero, AR.particles, AR.surpriseArt, the global `brush`.
+// Uses: AR.WORLD, AR.TURN_MS, AR.panFor, AR.paletteFor, AR.plateSteps, AR.paint, AR.drawNear, AR.drawHero, AR.particles, AR.surpriseArt, the global `brush`.
 // Adds: window.Stage = { walk, standAt, setScene, prepare, paintFirst, paintRest, isPainted, paintLog,
-//   setWaiting, setAmbient, surprise, setBedtime, slow, state, walkLog, fit,
+//   setWaiting, setAmbient, surprise, setBedtime, slow, state, walkLog, walkCount, fit,
 //   plate, forget, current (the last three are for tests) }.
 window.AR = window.AR || {};
 {
@@ -21,10 +21,13 @@ window.AR = window.AR || {};
   const sketch = (p) => {
     brush.instance(p);
 
-    const view = { scale: 1, top: 0, offset: 0, textBottom: 0 };  // scale: pixels per world unit; top: world y at the top of the screen; offset: how far the world has scrolled; textBottom: world y of the page text's bottom edge
+    const view = { scale: 1, top: 0, offset: 0, pan: 0, textBottom: 0 };  // pan: how far the backdrop plate has moved (inside its scene, never wraps); scale: pixels per world unit; top: world y at the top of the screen; offset: how far the world has scrolled; textBottom: world y of the page text's bottom edge
     let facing = 1;
     let walkT = -1;       // walk progress 0..1, or -1 when standing
     let walkFrom = 0, walkTo = 0, walkStart = 0, walkDone = null;
+    let panFrom = 0, panTo = 0, walkMs = 0;   // the backdrop pan walks along; walkMs is fixed when the walk starts
+    let curRun = -1;      // which run of pages with one scene we are in (see AR.panFor); the pan restarts at 0 in a new one
+    let nextFadePan = 0, fadePan = 0, fadeMs = 0;   // the old scene's plate keeps its own pan while it fades out
     let walkEntry = null; // the walkLog entry of the walk now running
     const walkLog = [];   // for tests: { to, start, end, cut } of the last 50 walks (times from performance.now())
     let scene = "seafront", fadeFrom = null, fadeStart = 0;
@@ -88,7 +91,7 @@ window.AR = window.AR || {};
     // the scene on screen, and the one we are waiting to fade to
     let pending = null;
     function showScene(id) {
-      fadeFrom = plates[scene] ? scene : null; fadeStart = p.millis(); scene = id;
+      fadeFrom = plates[scene] ? scene : null; fadeStart = p.millis(); fadePan = nextFadePan; fadeMs = AR.TURN_MS * slow; scene = id;
       if (id === "release") AR.particles.clear();
       surprise = null;   // F6: a surprise never carries over into the next scene
       wake();
@@ -128,23 +131,10 @@ window.AR = window.AR || {};
       view.textBottom = view.top + (box.bottom - stageEl.getBoundingClientRect().top) / view.scale;
     }
 
-    // How far the backdrop has moved, in world units (it moves FAR times as much as the near layer).
-    const panNow = () => (((view.offset * AR.WORLD.FAR) % WORLD_W) + WORLD_W) % WORLD_W;
-
-    // The painted backdrop moves slowly with the walk. One plate is one world wide. The painting does not
-    // join up with itself (its two edges differ), so every second copy is drawn mirrored: the edges
-    // then meet as the same picture and no seam shows, however far the pan goes.
-    function drawPlate(g, alpha) {
-      const pan = view.offset * AR.WORLD.FAR;                // how far, in world units
-      const first = Math.floor(pan / WORLD_W);               // the copy at the left of the screen
+    // The painted backdrop (1.5 worlds wide) slides left by pan world units, so it shows a different part of the picture.
+    function drawPlate(g, alpha, pan) {
       p.tint(255, alpha);
-      for (let n = first; n <= first + 1; n++) {
-        const x = (n * WORLD_W - pan) * view.scale;
-        p.push();
-        if (n % 2 === 0) p.translate(x, 0); else { p.translate(x + p.width, 0); p.scale(-1, 1); }
-        p.image(g, 0, 0, p.width, p.height);
-        p.pop();
-      }
+      p.image(g, -pan * view.scale, 0, g.width, p.height);
       p.noTint();
     }
 
@@ -171,16 +161,30 @@ window.AR = window.AR || {};
       p.push();
       p.translate(-p.width / 2, -p.height / 2);
 
+      // walking
+      let swing = 0, bob = 0;
+      if (walkT >= 0) {
+        if (walkEntry && walkEntry.start === null) walkEntry.start = performance.now();
+        const t = Math.min(1, (now - walkStart) / walkMs);
+        const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+        view.offset = walkFrom + (walkTo - walkFrom) * e;
+        view.pan = panFrom + (panTo - panFrom) * e;
+        const strength = Math.sin(Math.PI * t);
+        const phase = (view.offset / 13) * facing;
+        swing = Math.sin(phase) * strength;
+        bob = -Math.abs(Math.sin(phase)) * 2 * strength;
+        if (t >= 1) { walkT = -1; view.offset = walkTo; view.pan = panTo; endWalk(false); }
+      }
       // plates, cross-fading on a scene change (nothing to show until the scene is painted)
       const cur = plates[scene];
       if (!cur) { p.pop(); return; }
       if (fadeFrom && plates[fadeFrom]) {
-        const k = Math.min(1, (now - fadeStart) / (AR.TURN_MS * slow));
-        drawPlate(plates[fadeFrom], 255);
-        drawPlate(cur, 255 * k);
+        const k = Math.min(1, (now - fadeStart) / fadeMs);
+        drawPlate(plates[fadeFrom], 255, fadePan);
+        drawPlate(cur, 255 * k, view.pan);
         if (k >= 1) fadeFrom = null;
       } else {
-        drawPlate(cur, 255);
+        drawPlate(cur, 255, view.pan);
       }
 
       p.scale(view.scale);
@@ -190,19 +194,6 @@ window.AR = window.AR || {};
       // gentle life while reading
       if (ambientOn && !reduceMotion) AR.particles.draw(p, pal, p.millis(), slow);
 
-      // walking
-      let swing = 0, bob = 0;
-      if (walkT >= 0) {
-        if (walkEntry && walkEntry.start === null) walkEntry.start = performance.now();
-        const t = Math.min(1, (now - walkStart) / (AR.TURN_MS * slow));
-        const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-        view.offset = walkFrom + (walkTo - walkFrom) * e;
-        const strength = Math.sin(Math.PI * t);
-        const phase = (view.offset / 13) * facing;
-        swing = Math.sin(phase) * strength;
-        bob = -Math.abs(Math.sin(phase)) * 2 * strength;
-        if (t >= 1) { walkT = -1; view.offset = walkTo; endWalk(false); }
-      }
       AR.drawNear(p, pal, view);
       AR.drawHero(p, pal, { swing, bob, facing });
       // F6: a small surprise on top, drawn only here in the frame (never between plate steps)
@@ -228,6 +219,10 @@ window.AR = window.AR || {};
       walk(toIndex, done) {
         if (reduceMotion) { window.Stage.standAt(toIndex); done && done(); return; }
         if (walkT >= 0) endWalk(true);
+        const target = AR.panFor(toIndex);
+        if (target.run !== curRun) { nextFadePan = view.pan; view.pan = 0; curRun = target.run; }   // a new scene: its backdrop starts at 0
+        panFrom = view.pan; panTo = target.pan; walkMs = AR.TURN_MS * slow;
+        window.Stage.walkCount++;
         walkFrom = view.offset; walkTo = toIndex * STEP;
         facing = Math.sign(walkTo - walkFrom) || facing;
         walkStart = p.millis(); walkT = 0; walkDone = done;
@@ -239,10 +234,13 @@ window.AR = window.AR || {};
       // Rest at page pageIndex: always view.offset === pageIndex * STEP.
       standAt(pageIndex) {
         if (walkT >= 0) { walkT = -1; endWalk(true); }
-        view.offset = pageIndex * STEP; facing = 1; wake();
+        const target = AR.panFor(pageIndex);
+        if (target.run !== curRun) { nextFadePan = view.pan; curRun = target.run; }
+        view.offset = pageIndex * STEP; view.pan = target.pan; facing = 1; wake();
       },
       slow() { return slow; },
-      state() { return { offset: view.offset, pan: panNow(), walking: walkT >= 0, slow }; },
+      state() { return { offset: view.offset, pan: view.pan, walking: walkT >= 0, slow }; },
+      walkCount: 0,   // for tests: how many walks were started (walkLog keeps only the last 50)
       walkLog,
       // Never paints on the spot: the old picture stays until the new plate is ready, then fades.
       setScene(id) {
