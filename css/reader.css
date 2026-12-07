@@ -67,13 +67,12 @@ body.classic #read { --action-h: 64px; --page-ink: var(--ink); }
 #stage canvas { position: absolute; inset: 0; display: block; }
 body.classic #stage { visibility: hidden; }
 
-/* loading screen while scenes are painted */
-.loading { position: absolute; inset: 0; z-index: 6; display: grid; place-items: center; background: var(--paper); color: var(--ink); }
+/* waiting screen while the first scene is painted; the stage strip below stays visible */
+.loading { position: absolute; inset: 0 0 var(--action-h) 0; z-index: 6; display: grid; place-items: center; background: var(--paper); color: var(--ink); }
 .loading[hidden] { display: none; }
 .loading-in { width: min(320px, 80%); text-align: center; }
-.loading-in .cover { margin: 0 auto 18px; }
-.loading-in h2 { font: 500 19px/1.3 "Jost", sans-serif; margin: 0 0 6px; }
-.loading-in .muted { font-size: 14px; margin-bottom: 18px; }
+.loading-in h2 { font: 500 19px/1.3 "Jost", sans-serif; margin: 0 0 14px; }
+.load-line { font: italic 17px/1.55 "Literata", Georgia, serif; color: var(--ink); margin: 0 0 22px; }
 .loading-in .meter { margin-bottom: 0; }
 
 /* page number and slider sit on the scene, like the mockup */

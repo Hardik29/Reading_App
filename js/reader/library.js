@@ -68,7 +68,7 @@ window.AR = window.AR || {};
 
   // ================= OPEN THE BOOK =================
   // Open at the saved place (pages depend on screen size, so split them now).
-  // All scenes are painted here, behind a loading screen, so reading never stops to paint.
+  // Only the first scene is painted here, behind a waiting screen; the others paint in the background.
   const loading = $("loading");
 
   function openReader() {
@@ -84,21 +84,37 @@ window.AR = window.AR || {};
     }
     reader.index = -1;
 
-    if (!AR.settings.ambient || window.Stage.isPainted(AR.sceneNames)) { AR.goTo(target, false); return; }
-
-    // paint the scene the reader starts in first, then the rest in story order
     const first = pages[target].scene.scene;
     const order = [first, ...AR.sceneNames.filter((s) => s !== first)];
+    if (!AR.settings.ambient) { AR.goTo(target, false); return; }
+    if (window.Stage.isPainted([first])) {
+      AR.goTo(target, false);
+      window.Stage.paintRest(order.slice(1));
+      return;
+    }
+
+    // paint only the first scene behind the waiting screen, then the rest while the reader reads
+    $("loadLine").textContent = startLine(pages[target]);
     loading.hidden = false;
-    window.Stage.paintAll(order, (done, total) => {
+    window.Stage.setWaiting(true);
+    window.Stage.paintFirst(first, (done, total) => {
       const pct = Math.round((done / total) * 100);
       $("loadMeter").style.width = pct + "%";
       $("loadPct").textContent = pct + "%";
-      $("loadStep").textContent = done < total ? `Painting scene ${done + 1} of ${total}` : "Ready";
     }, () => {
+      window.Stage.setWaiting(false);
       loading.hidden = true;
       AR.goTo(target, false);
+      window.Stage.paintRest(order.slice(1));
     });
+  }
+
+  // The first words of the page you open at, up to the first sentence end (24 words at most).
+  function startLine(page) {
+    const w = page.type === "text" ? AR.words[page.pieces[0].para].slice(page.pieces[0].from, page.pieces[0].to) : AR.words[0];
+    const end = w.findIndex((x) => /[.!?]["’”)]*$/.test(x));
+    const n = Math.min(end < 0 ? w.length : end + 1, 24);
+    return w.slice(0, n).join(" ") + (n < w.length ? " …" : "");
   }
 
   AR.showView = showView;

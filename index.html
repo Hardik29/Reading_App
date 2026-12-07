@@ -96,12 +96,11 @@
     <!-- Living Pages: the scene fills the whole page; the action happens at the bottom -->
     <div id="stage" aria-hidden="true"></div>
 
-    <!-- Shown while every scene is painted, so reading never pauses later -->
+    <!-- Waiting screen while the first scene is painted; Father Brown walks in place on the stage below -->
     <div id="loading" class="loading" hidden>
       <div class="loading-in">
-        <svg class="cover small"><use href="#cover"/></svg>
-        <h2>Preparing your immersive experience</h2>
-        <p class="muted" id="loadStep">Painting scenes</p>
+        <h2>Opening your book</h2>
+        <p id="loadLine" class="load-line"></p>
         <div class="bar-row"><span></span><span id="loadPct">0%</span></div>
         <div class="meter"><i id="loadMeter"></i></div>
       </div>
