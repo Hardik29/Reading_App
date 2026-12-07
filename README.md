@@ -17,7 +17,7 @@ Open `index.html` in a browser, then press Read. To turn the page, tap the right
 | `story.js` | The prepared book: its paragraphs and scene timeline (generated) |
 | `app.js` | Library and reader: splits the story into 2-4 minute scenes, fits the text into pages, handles page turns, swipe-up to the next scene, bookmarks and settings |
 | `tests/check.py` | Automated checks to run before each commit |
-| `art.js` | The stage, painted with [p5.brush](https://github.com/acamposuribe/p5.brush): each scene is painted once (watercolour sky, hills, sea, houses, trees), Father Brown is brushed on top and walks on page turns, with birds and leaves |
+| `js/stage/` | The stage, painted with [p5.brush](https://github.com/acamposuribe/p5.brush): each scene is painted once (watercolour sky, hills, sea, houses, trees), Father Brown is brushed on top and walks on page turns, with birds and leaves |
 | `vendor/` | p5.js 2.x (LGPL-2.1) and p5.brush (MIT), kept locally so the reader works offline |
 | `styles.css` | Layout and the colours of each scene |
 | `desgin/` | Reference images for the visual style |

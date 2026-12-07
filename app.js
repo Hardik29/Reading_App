@@ -1,5 +1,5 @@
 // Ambient AI Reading — library, preparing screen and the reader.
-// The text comes from story.js (window.STORY); the scene comes from art.js (window.Stage).
+// The text comes from story.js (window.STORY); the scene comes from js/stage/ (window.Stage).
 {
   const story = window.STORY;
   const root = document.documentElement;
