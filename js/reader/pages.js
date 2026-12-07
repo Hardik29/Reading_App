@@ -1,0 +1,132 @@
+// Showing a page, turning pages, and moving between scenes.
+// Uses: AR.settings, AR.save, AR.streak, AR.story, AR.words, AR.scenes, AR.pieceEl, AR.$, AR.root, Stage.*.
+// Adds: AR.reader = { pages, index }, AR.render(i), AR.goTo(i, animate, walkOnJump),
+//       AR.next(), AR.prev(), AR.nextScene(), AR.prevScene().
+window.AR = window.AR || {};
+(() => {
+  const $ = AR.$;
+  const pageBox = $("pageBox"), pageEl = $("page"), slider = $("slider"), markBtn = $("markBtn"), fontMenu = $("fontMenu");
+  const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const reader = AR.reader = { pages: [], index: -1 };
+
+  $("barTitle").textContent = "The Wisdom of Father Brown";
+  $("barSub").textContent = "I · " + AR.story.title;
+
+  function render(i) {
+    const { story, scenes } = AR;
+    const pages = reader.pages;
+    const pg = pages[i];
+    pageEl.innerHTML = "";
+    pageEl.className = "page " + pg.type;
+    if (pg.type === "cover") {
+      pageEl.innerHTML = `<div class="cover-in">
+        <p class="series">The Wisdom of Father Brown · I</p>
+        <h1></h1><p class="byline"></p>
+        <p class="note">While you read, Father Brown waits. Turn the page and he walks on into the next part of the story.</p>
+        <p class="hint">Tap the right side, swipe, or press → to turn</p></div>`;
+      pageEl.querySelector("h1").textContent = story.title;
+      pageEl.querySelector(".byline").textContent = story.author;
+    } else if (pg.type === "hook") {
+      renderHook(pg);
+    } else if (pg.type === "end") {
+      pageEl.innerHTML = `<div class="cover-in"><p class="end">— The End —</p><p class="source"></p></div>`;
+      pageEl.querySelector(".source").textContent = story.source;
+    } else {
+      pg.pieces.forEach((piece) => pageEl.appendChild(AR.pieceEl(piece)));
+    }
+    $("pageNum").textContent = `${i + 1} / ${pages.length}`;
+    $("barSub").textContent = pg.type === "cover" ? "I · " + story.title
+      : `Scene ${Math.min(pg.ep + 1, scenes.length)} of ${scenes.length}`;
+    slider.value = i + 1;
+    slider.style.setProperty("--fill", (pages.length > 1 ? (i / (pages.length - 1)) * 100 : 0) + "%");
+    const marked = AR.settings.marks.includes(pg.word);
+    markBtn.setAttribute("aria-pressed", String(marked));
+  }
+
+  // The page at the end of each scene: how far you are, a teaser, and a clear place to stop.
+  function renderHook(pg) {
+    const { scenes, words } = AR;
+    const next = scenes[pg.ep + 1];
+    const teaser = words[next.from].slice(0, 16).join(" ");
+    pageEl.innerHTML = `<div class="cover-in hook">
+      <p class="series">Scene ${pg.ep + 1} of ${scenes.length} complete</p>
+      <div class="dots">${scenes.map((_, k) => `<i class="${k <= pg.ep ? "on" : ""}"></i>`).join("")}</div>
+      <p class="streak"></p>
+      <p class="teaser"></p>
+      <button class="primary" data-act="next-scene">Next scene <span aria-hidden="true">↑</span></button>
+      <button class="quiet-btn" data-act="stop">Stop here</button>
+      <p class="hint">Swipe up for the next scene</p></div>`;
+    pageEl.querySelector(".teaser").textContent = teaser + " …";
+    pageEl.querySelector(".streak").textContent = AR.streak.doneToday() ? `Today's scene done · ${AR.streak.current()}-day streak` : "";
+  }
+
+  function applyScene(entry) {
+    AR.root.dataset.scene = entry.scene;
+    window.Stage.setScene(entry.scene);
+  }
+
+  // "Loading while you read": once a page is shown, paint the next page's scene ahead of time.
+  // Later this is also where AI-made assets would be fetched.
+  function prepareNext() {
+    $("ready").classList.remove("on");
+    const next = reader.pages[reader.index + 1];
+    if (!next) return;
+    window.Stage.prepare(next.scene.scene, () => $("ready").classList.add("on"));
+  }
+
+  function goTo(i, animate, walkOnJump) {
+    const pages = reader.pages;
+    if (i < 0 || i >= pages.length || i === reader.index) return;
+    const dir = i > reader.index ? 1 : -1;
+    const old = reader.index;
+    reader.index = i;
+    if (dir > 0 && (pages[i].type === "hook" || pages[i].type === "end")) AR.streak.finishScene();
+    AR.settings.word = pages[i].word;
+    AR.save();
+    fontMenu.hidden = true;
+
+    // a jump of more than one page (slider) or no motion: no walk, just arrive
+    if (!animate || reduceMotion || (Math.abs(i - old) > 1 && !walkOnJump)) {
+      render(i);
+      applyScene(pages[i].scene);
+      window.Stage.standAt(i);
+      prepareNext();
+      return;
+    }
+
+    // turn the page, and let him walk while the scene changes
+    pageBox.classList.remove("turn-next", "turn-prev");
+    void pageBox.offsetWidth;
+    pageBox.classList.add(dir > 0 ? "turn-next" : "turn-prev");
+    setTimeout(() => render(i), 220);
+    if (pages[i].scene !== pages[old].scene) applyScene(pages[i].scene);
+    if (AR.settings.ambient) window.Stage.walk(dir, prepareNext);
+    else { window.Stage.standAt(i); prepareNext(); }
+  }
+
+  const reading = () => document.body.dataset.view === "read";
+  const next = () => reading() && goTo(reader.index + 1, true);
+  const prev = () => reading() && goTo(reader.index - 1, true);
+
+  // Swipe up: jump to the start of the next scene. Swipe down: back to this scene's start.
+  function firstPageOf(ep) { return reader.pages.findIndex((pg) => pg.type === "text" && pg.ep === ep); }
+  function nextScene() {
+    if (!reading()) return;
+    const ep = reader.pages[reader.index].ep;
+    if (ep + 1 >= AR.scenes.length) { goTo(reader.pages.length - 1, true, true); return; }
+    goTo(firstPageOf(ep + 1), true, true);
+  }
+  function prevScene() {
+    if (!reading()) return;
+    const ep = Math.max(0, reader.pages[reader.index].ep);
+    const start = firstPageOf(ep);
+    goTo(reader.index > start ? start : firstPageOf(Math.max(0, ep - 1)), true, true);
+  }
+
+  AR.render = render;
+  AR.goTo = goTo;
+  AR.next = next;
+  AR.prev = prev;
+  AR.nextScene = nextScene;
+  AR.prevScene = prevScene;
+})();

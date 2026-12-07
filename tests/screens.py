@@ -6,7 +6,7 @@
 Each shot is taken at phone (390x844) and laptop (1280x800) size, with reduced motion (no birds,
 no walking band) and a fixed localStorage seed ("ambient-reading": started, word 0).
 Stable at any clock time: the seed always sets bedtime explicitly, as {on, period} with the same
-period key the app computes (see periodKey() in app.js), so the 9 pm - 6 am auto-bedtime never
+period key the app computes (see periodKey() in js/core/bedtime.js), so the 9 pm - 6 am auto-bedtime never
 changes a shot. Math.random is replaced by a seeded generator from the test side, so the painted
 scenes come out the same every run. App files are not touched.
 LIMIT is the mean difference on a 0-255 scale; 1.0 is the brief's value (not loosened).
@@ -33,7 +33,7 @@ INIT = """
   };
   const key = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   const d = new Date(), h = d.getHours();
-  let period;   // same rule as periodKey() in app.js
+  let period;   // same rule as periodKey() in js/core/bedtime.js
   if (h < 21 && h >= 6) period = 'day ' + key(d);
   else { if (h < 6) d.setDate(d.getDate() - 1); period = 'night ' + key(d); }
   const s = __SETTINGS__;
