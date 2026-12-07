@@ -1,5 +1,5 @@
 // Showing a page, turning pages, and moving between scenes.
-// Uses: AR.settings, AR.save, AR.streak, AR.story, AR.words, AR.scenes, AR.pieceEl, AR.$, AR.root, Stage.*.
+// Uses: AR.TURN_MS, AR.settings, AR.save, AR.streak, AR.story, AR.words, AR.scenes, AR.pieceEl, AR.$, AR.root, Stage.*.
 // Adds: AR.bookTitle, AR.teaserFor(ep), AR.reader = { pages, index }, AR.render(i), AR.goTo(i, animate, walkOnJump),
 //       AR.pageHooks (callbacks (i, old, animate) run at the end of goTo), AR.next(), AR.prev(), AR.nextScene(), AR.prevScene().
 window.AR = window.AR || {};
@@ -86,6 +86,7 @@ window.AR = window.AR || {};
     window.Stage.prepare(next.scene.scene, () => $("ready").classList.add("on"));
   }
 
+  let renderTimer = null;
   function goTo(i, animate, walkOnJump) {
     const pages = reader.pages;
     if (i < 0 || i >= pages.length || i === reader.index) return;
@@ -99,6 +100,7 @@ window.AR = window.AR || {};
 
     // a jump of more than one page (slider) or no motion: no walk, just arrive
     if (!animate || reduceMotion || (Math.abs(i - old) > 1 && !walkOnJump)) {
+      clearTimeout(renderTimer);
       render(i);
       applyScene(pages[i].scene);
       window.Stage.standAt(i);
@@ -111,9 +113,12 @@ window.AR = window.AR || {};
     pageBox.classList.remove("turn-next", "turn-prev");
     void pageBox.offsetWidth;
     pageBox.classList.add(dir > 0 ? "turn-next" : "turn-prev");
-    setTimeout(() => render(i), 220);
+    const ms = AR.TURN_MS * Stage.slow();   // the flip, the walk and the scene fade all take this long
+    pageBox.style.setProperty("--turn-ms", ms + "ms");
+    clearTimeout(renderTimer);
+    renderTimer = setTimeout(() => render(i), Math.round(ms * 0.4));   // 40% = the keyframe where the page is hidden
     if (pages[i].scene !== pages[old].scene) applyScene(pages[i].scene);
-    if (AR.settings.ambient) window.Stage.walk(dir, prepareNext);
+    if (AR.settings.ambient) window.Stage.walk(i, prepareNext);
     else { window.Stage.standAt(i); prepareNext(); }
     runHooks(i, old, animate);
   }

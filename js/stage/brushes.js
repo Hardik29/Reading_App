@@ -1,11 +1,12 @@
 // Small p5.brush helpers and shape point lists shared by the plates and the figures.
 // Uses: the global `brush` (p5.brush).
-// Adds: AR.WORLD (world sizes) and AR.paint = { fillShape, washShape, strokeLine, circlePts, blobPts, hillPoints }.
+// Adds: AR.WORLD (world sizes; FAR = how far the backdrop moves compared with the near layer), AR.TURN_MS (one page turn), and AR.paint = { fillShape, washShape, strokeLine, circlePts, blobPts, hillPoints }.
 window.AR = window.AR || {};
 (() => {
   // World units: the stage is WORLD_W across; GROUND is the ground line, BOTTOM the lowest y shown.
-  const WORLD = { W: 600, GROUND: 470, BOTTOM: 560, STEP: 150, EDGE: 200 };
+  const WORLD = { W: 600, GROUND: 470, BOTTOM: 560, STEP: 150, EDGE: 200, FAR: 0.3 };
   AR.WORLD = WORLD;
+  AR.TURN_MS = 650;   // one page turn: the flip, the walk and the scene fade all take this long (times 1.6 at bedtime)
 
   function hillPoints(baseY, amp, waves) {
     const pts = [];

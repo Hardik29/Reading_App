@@ -55,8 +55,8 @@ body.classic #read { --action-h: 64px; --page-ink: var(--ink); }
 .end { font-style: italic; font-size: 1.3em; color: var(--page-muted); }
 .source { font: 13px/1.5 "Jost", sans-serif; color: var(--page-muted); }
 
-.turn-next .page { animation: turnNext .55s ease; transform-origin: left center; }
-.turn-prev .page { animation: turnPrev .55s ease; transform-origin: right center; }
+.turn-next .page { animation: turnNext var(--turn-ms, 650ms) ease; transform-origin: left center; }
+.turn-prev .page { animation: turnPrev var(--turn-ms, 650ms) ease; transform-origin: right center; }
 @keyframes turnNext { 0% { transform: none; opacity: 1; } 40% { transform: rotateY(-28deg); opacity: 0; }
   41% { transform: rotateY(10deg); opacity: 0; } 100% { transform: none; opacity: 1; } }
 @keyframes turnPrev { 0% { transform: none; opacity: 1; } 40% { transform: rotateY(28deg); opacity: 0; }
