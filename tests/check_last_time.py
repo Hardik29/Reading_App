@@ -32,8 +32,16 @@ def run(browser):
         problems.append(f"sentences not from book text before the saved word: {sent!r}")
     if not re.search(r"[.!?][’”)]*$", sent):
         problems.append(f"sentences do not end on a full stop: {sent!r}")
-    if not text.strip():
-        problems.append("strip is empty")
+    one = page.evaluate("AR.lastTime.lastSentences(2000, 1)")
+    if text.strip() != one or not one:
+        problems.append(f"strip text {text!r} is not lastSentences(2000, 1) {one!r}")
+    if not re.search(r"[.!?][’”)]*$", text.strip()):
+        problems.append(f"strip text does not end on a full stop: {text!r}")
+    if re.sub(r"^… ", "", text.strip()) not in body:
+        problems.append("strip text is not from the words before the saved word")
+    page.wait_for_timeout(1500)
+    if not page.is_visible("#lastTime"):
+        problems.append("strip hid before 2 s")
     box = page.evaluate("(() => { const r = document.getElementById('lastTime').getBoundingClientRect(); return r.height; })()")
     if box > 24:
         problems.append(f"strip is not one line: height {box}")
@@ -55,7 +63,10 @@ def run(browser):
 
     page = open_reader(browser, seed, problems)
     page.wait_for_selector("#lastTime", state="visible", timeout=5000)
-    page.wait_for_selector("#lastTime", state="hidden", timeout=8000)  # self-hides after 5 s
+    page.wait_for_timeout(2000)
+    if not page.is_visible("#lastTime"):
+        problems.append("strip not visible at 2 s")
+    page.wait_for_selector("#lastTime", state="hidden", timeout=6000)  # self-hides after 5 s
     page.close()
 
     page = open_reader(browser, seed, problems)

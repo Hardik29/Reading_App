@@ -31,7 +31,8 @@ window.AR = window.AR || {};
     shown = false;
     el.classList.remove("on");
     clearTimeout(fadeTimer);
-    fadeTimer = setTimeout(() => { if (!shown) el.hidden = true; }, 700);
+    const fade = parseFloat(getComputedStyle(el).transitionDuration) * 1000 || 0; // bedtime fades slower
+    fadeTimer = setTimeout(() => { if (!shown) el.hidden = true; }, fade + 100);
   };
 
   const show = () => {
