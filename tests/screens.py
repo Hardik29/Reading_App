@@ -62,12 +62,15 @@ def capture(out):
                     page.click("#readBtn")
                     page.wait_for_selector("#read", state="visible", timeout=30000)
                     page.wait_for_selector("#loading", state="hidden", timeout=120000)
+                    page.wait_for_function("Stage.isPainted(AR.sceneNames)", timeout=120000)
                     if shot == "hook-page":
                         for _ in range(200):
                             if page.query_selector('[data-act="next-scene"]'):
                                 break
                             page.keyboard.press("ArrowRight")
                             page.wait_for_timeout(60)
+                        else:
+                            raise SystemExit("hook page not found after 200 turns")
                     else:
                         page.keyboard.press("ArrowRight")
                 else:

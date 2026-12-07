@@ -11,9 +11,11 @@ Opens the reader at phone and laptop sizes and checks that:
   5. the bedtime switch dims the screen and is saved,
   6. finishing a scene starts the daily streak, and a saved freeze keeps it over one missed day,
   7. resizing the window while reading re-fits the pages without errors,
-  8. settings saved by an older version (no scene field, freezes 0) still load.
+  8. settings saved by an older version (no scene field, freezes 0) still load,
+  9. every tests/check_*.py file runs its own run(browser) checks.
 Exits with code 1 if anything fails.
 """
+import importlib
 import pathlib
 import sys
 
@@ -24,9 +26,8 @@ SIZES = [("phone", 390, 844), ("laptop", 1280, 800)]
 IGNORED = ("en-US.json", "/translations/", "ERR_TUNNEL", "ERR_INTERNET", "fonts.g")  # p5 translations and web fonts offline
 
 
-def check(browser, name, width, height):
-    problems = []
-    page = browser.new_page(viewport={"width": width, "height": height})
+def watch(page, problems):
+    """Collect script errors, console errors and failed files into problems."""
     page.on("pageerror", lambda e: problems.append(f"script error: {e}"))
     # "Failed to load resource" messages carry no URL, so failed files are checked by URL below instead
     page.on("console", lambda m: problems.append(f"console error: {m.text}")
@@ -34,6 +35,12 @@ def check(browser, name, width, height):
             and not any(s in m.text for s in IGNORED) else None)
     page.on("response", lambda r: problems.append(f"file failed to load ({r.status}): {r.url}")
             if r.status >= 400 and not any(s in r.url for s in IGNORED) else None)
+
+
+def check(browser, name, width, height):
+    problems = []
+    page = browser.new_page(viewport={"width": width, "height": height})
+    watch(page, problems)
 
     page.goto(PAGE)
     page.wait_for_selector("#loading", state="hidden", timeout=90000)
@@ -124,12 +131,7 @@ def old_settings_check(browser):
     """Settings saved by an older version load: the reader opens at the saved word."""
     problems = []
     page = browser.new_page(viewport={"width": 390, "height": 844})
-    page.on("pageerror", lambda e: problems.append(f"script error: {e}"))
-    page.on("console", lambda m: problems.append(f"console error: {m.text}")
-            if m.type == "error" and "Failed to load resource" not in m.text
-            and not any(s in m.text for s in IGNORED) else None)
-    page.on("response", lambda r: problems.append(f"file failed to load ({r.status}): {r.url}")
-            if r.status >= 400 and not any(s in r.url for s in IGNORED) else None)
+    watch(page, problems)
     page.add_init_script("""localStorage.setItem('ambient-reading', JSON.stringify(
       {started: true, word: 500, streak: {count: 3, last: '2026-12-06', freezes: 0}, bedtime: null, marks: [400]}))""")
     page.goto(PAGE)
@@ -153,6 +155,8 @@ def main():
             problems += check(browser, *size)
         problems += resize_check(browser)
         problems += old_settings_check(browser)
+        for path in sorted(pathlib.Path(__file__).parent.glob("check_*.py")):  # feature checks: run(browser) -> problems
+            problems += importlib.import_module(path.stem).run(browser)
         browser.close()
     if problems:
         print("\n".join(problems))

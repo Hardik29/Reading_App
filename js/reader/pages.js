@@ -1,12 +1,14 @@
 // Showing a page, turning pages, and moving between scenes.
 // Uses: AR.settings, AR.save, AR.streak, AR.story, AR.words, AR.scenes, AR.pieceEl, AR.$, AR.root, Stage.*.
 // Adds: AR.reader = { pages, index }, AR.render(i), AR.goTo(i, animate, walkOnJump),
-//       AR.next(), AR.prev(), AR.nextScene(), AR.prevScene().
+//       AR.pageHooks (callbacks (i, old, animate) run at the end of goTo), AR.next(), AR.prev(), AR.nextScene(), AR.prevScene().
 window.AR = window.AR || {};
 (() => {
   const $ = AR.$;
   const pageBox = $("pageBox"), pageEl = $("page"), slider = $("slider"), markBtn = $("markBtn"), fontMenu = $("fontMenu");
   const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  AR.pageHooks = [];
+  const runHooks = (i, old, animate) => AR.pageHooks.forEach((fn) => fn(i, old, animate));
   const reader = AR.reader = { pages: [], index: -1 };
 
   $("barTitle").textContent = "The Wisdom of Father Brown";
@@ -91,6 +93,7 @@ window.AR = window.AR || {};
       applyScene(pages[i].scene);
       window.Stage.standAt(i);
       prepareNext();
+      runHooks(i, old, animate);
       return;
     }
 
@@ -102,6 +105,7 @@ window.AR = window.AR || {};
     if (pages[i].scene !== pages[old].scene) applyScene(pages[i].scene);
     if (AR.settings.ambient) window.Stage.walk(dir, prepareNext);
     else { window.Stage.standAt(i); prepareNext(); }
+    runHooks(i, old, animate);
   }
 
   const reading = () => document.body.dataset.view === "read";
