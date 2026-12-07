@@ -11,7 +11,7 @@ Opens the reader at phone and laptop sizes and checks that:
   5. the bedtime switch dims the screen and is saved,
   6. finishing a scene starts the daily streak, and a saved freeze keeps it over one missed day,
   7. resizing the window while reading re-fits the pages without errors,
-  8. settings saved by an older version (no scene or freeze fields) still load.
+  8. settings saved by an older version (no scene field, freezes 0) still load.
 Exits with code 1 if anything fails.
 """
 import pathlib
@@ -108,9 +108,14 @@ def resize_check(browser):
     page.wait_for_timeout(500)
     page.set_viewport_size({"width": 1280, "height": 800})
     page.wait_for_timeout(600)
+    page.wait_for_selector("#loading", state="hidden", timeout=90000)
     num = page.inner_text("#pageNum")
     if not re.match(r"^\d+ / \d+$", num):
         problems.append(f"page number after resize is {num!r}")
+    else:
+        total = page.evaluate("AR.reader.pages.length")
+        if int(num.split("/")[1]) != total:
+            problems.append(f"page number after resize is {num!r}, but the book has {total} pages")
     page.close()
     return [f"[resize] {p}" for p in problems]
 
@@ -120,14 +125,22 @@ def old_settings_check(browser):
     problems = []
     page = browser.new_page(viewport={"width": 390, "height": 844})
     page.on("pageerror", lambda e: problems.append(f"script error: {e}"))
+    page.on("console", lambda m: problems.append(f"console error: {m.text}")
+            if m.type == "error" and "Failed to load resource" not in m.text
+            and not any(s in m.text for s in IGNORED) else None)
+    page.on("response", lambda r: problems.append(f"file failed to load ({r.status}): {r.url}")
+            if r.status >= 400 and not any(s in r.url for s in IGNORED) else None)
     page.add_init_script("""localStorage.setItem('ambient-reading', JSON.stringify(
-      {started: true, word: 500, streak: {count: 3, last: '2026-12-06', freezes: 0}, bedtime: null}))""")
+      {started: true, word: 500, streak: {count: 3, last: '2026-12-06', freezes: 0}, bedtime: null, marks: [400]}))""")
     page.goto(PAGE)
     page.click("#readBtn")
     page.wait_for_function("AR.reader.index >= 0", timeout=90000)  # the first page shows once the scenes are painted
     word = page.evaluate("AR.reader.pages[AR.reader.index].word")
-    if word > 500:
-        problems.append(f"old settings: reader opened at word {word}, after the saved word 500")
+    if not 0 < word <= 500:
+        problems.append(f"old settings: reader opened at word {word}, not in 1..500 (saved word 500)")
+    marks = page.evaluate("AR.settings.marks.length")
+    if marks != 1:
+        problems.append(f"old settings: saved mark not loaded ({marks} marks)")
     page.close()
     return [f"[old settings] {p}" for p in problems]
 

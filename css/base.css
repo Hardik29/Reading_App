@@ -7,6 +7,7 @@
 */
 
 /* Base: theme, html/body, one app column, shared buttons and icons, the reader menu, reduced motion. */
+/* Note: theme-dark, .menu*, #sizeLabel and reduced-motion rules now load before scenes/reader CSS; safe because none overlap (theme-dark 0,2,0 beats :root; reduced-motion uses !important). */
 
 :root[data-theme=dark] { color-scheme: dark; --paper: #1b1a17; --ink: #e9e2d3; --muted: #a49b8b; --line: rgba(233, 226, 211, .14); --accent: #8fb8a8; }
 :root[data-theme=light] { color-scheme: light; }
