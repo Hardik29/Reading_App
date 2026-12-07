@@ -71,6 +71,10 @@ def run(browser):
 
     page = open_reader(browser, seed, problems)
     page.wait_for_selector("#lastTime", state="visible", timeout=5000)
+    # wait for plates first: a background paint step can stall the main thread on software GL (bug B-006)
+    page.wait_for_function("Stage.isPainted(AR.sceneNames)", timeout=90000)
+    page.evaluate("AR.lastTime.show()")   # the strip hid itself while we waited (5 s): show it again
+    page.wait_for_selector("#lastTime", state="visible", timeout=5000)
     idx = page.evaluate("AR.reader.index")
     page.keyboard.press("ArrowRight")
     page.wait_for_selector("#lastTime", state="hidden", timeout=3000)
