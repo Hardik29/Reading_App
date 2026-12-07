@@ -114,6 +114,7 @@ body[data-view=read] { overflow: hidden; }
   background: color-mix(in srgb, var(--accent) 16%, var(--paper)); color: var(--accent); font-size: 14px; }
 .badge .icon { width: 16px; height: 16px; stroke-width: 2.2; }
 .progress-text { margin: 0 0 14px; font-size: 14px; color: var(--muted); }
+.streak-text { margin: -8px 0 14px; font-size: 13px; color: var(--muted); }
 .actions { display: flex; align-items: center; gap: 8px; }
 .more { width: 44px; height: 44px; border: 0; border-radius: 22px; background: none; display: grid; place-items: center; }
 .more:hover { background: var(--line); }
@@ -189,6 +190,7 @@ body.classic #read { --action-h: 64px; --page-ink: var(--ink); }
 .quiet-btn { height: 44px; min-width: 200px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--page-ink) 30%, transparent);
   background: transparent; color: var(--page-ink); }
 .hook .hint { color: var(--page-muted); margin-top: 4px; }
+.hook .streak { font: 13px/1.4 "Jost", sans-serif; color: var(--page-muted); margin: 0; min-height: 1.4em; }
 .series { font: 500 11px/1.4 "Jost", sans-serif; letter-spacing: .28em; text-transform: uppercase; color: var(--muted); }
 .cover h1 { font-weight: 600; font-size: clamp(30px, 8vw, 42px); line-height: 1.08; margin: .2em 0; text-wrap: balance; }
 .byline { font-style: italic; color: var(--page-muted); margin: 0 0 1.1em; }

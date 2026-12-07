@@ -7,7 +7,8 @@ Opens the reader at phone and laptop sizes and checks that:
   1. there are no script errors,
   2. no page's text overflows,
   3. swipe-up scene navigation works,
-  4. turning pages never blocks the page for long (no "long tasks" over 300 ms).
+  4. turning pages never blocks the page for long (no "long tasks" over 300 ms),
+  5. finishing a scene starts the daily streak, and a saved freeze keeps it over one missed day.
 Exits with code 1 if anything fails.
 """
 import pathlib
@@ -17,15 +18,19 @@ from playwright.sync_api import sync_playwright
 
 PAGE = (pathlib.Path(__file__).resolve().parent.parent / "index.html").as_uri()
 SIZES = [("phone", 390, 844), ("laptop", 1280, 800)]
-IGNORED = ("en-US.json", "ERR_TUNNEL", "ERR_INTERNET", "fonts.g")  # p5 translations and web fonts offline
+IGNORED = ("en-US.json", "/translations/", "ERR_TUNNEL", "ERR_INTERNET", "fonts.g")  # p5 translations and web fonts offline
 
 
 def check(browser, name, width, height):
     problems = []
     page = browser.new_page(viewport={"width": width, "height": height})
     page.on("pageerror", lambda e: problems.append(f"script error: {e}"))
+    # "Failed to load resource" messages carry no URL, so failed files are checked by URL below instead
     page.on("console", lambda m: problems.append(f"console error: {m.text}")
-            if m.type == "error" and not any(s in m.text for s in IGNORED) else None)
+            if m.type == "error" and "Failed to load resource" not in m.text
+            and not any(s in m.text for s in IGNORED) else None)
+    page.on("response", lambda r: problems.append(f"file failed to load ({r.status}): {r.url}")
+            if r.status >= 400 and not any(s in r.url for s in IGNORED) else None)
 
     page.goto(PAGE)
     page.wait_for_selector("#loading", state="hidden", timeout=90000)
@@ -55,6 +60,26 @@ def check(browser, name, width, height):
     after = page.inner_text("#barSub")
     if before == after:
         problems.append(f"swipe-up to next scene did nothing ({before})")
+
+    # daily streak: paging through the book finished scenes today
+    streak = page.evaluate("JSON.parse(localStorage.getItem('ambient-reading')).streak")
+    today = page.evaluate("(() => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })()")
+    if streak.get("count", 0) < 1 or streak.get("last") != today:
+        problems.append(f"finishing a scene did not count for the streak: {streak}")
+
+    # one missed day with a freeze saved: the library still shows the streak
+    page.evaluate("""(() => {
+      const s = JSON.parse(localStorage.getItem('ambient-reading'));
+      const d = new Date(); d.setDate(d.getDate() - 2);
+      s.streak = { count: 5, freezes: 1,
+        last: d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') };
+      localStorage.setItem('ambient-reading', JSON.stringify(s));
+    })()""")
+    page.reload()
+    page.wait_for_selector("#streakText", state="visible", timeout=30000)
+    text = page.inner_text("#streakText")
+    if "keep your 5-day streak" not in text:
+        problems.append(f"streak freeze not shown in library: {text!r}")
 
     page.close()
     return [f"[{name}] {p}" for p in problems]

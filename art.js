@@ -201,7 +201,11 @@
 
       g.pop();
       brush.load();
-      return g;
+      // Keep a still image, not the WEBGL canvas: p5 copies a canvas to the GPU on every
+      // frame it is shown, but an image only once. This keeps page turns smooth.
+      const img = g.get();
+      g.remove();
+      return img;
     }
 
     function circlePts(cx, cy, r) {
@@ -460,7 +464,7 @@
         if (Math.round(r.width) === p.width && Math.round(r.height) === p.height) return;
         p.resizeCanvas(r.width, r.height);
         measureWorld();
-        for (const k of Object.keys(plates)) { plates[k].remove(); delete plates[k]; }
+        for (const k of Object.keys(plates)) delete plates[k];
         wake();
       },
     };

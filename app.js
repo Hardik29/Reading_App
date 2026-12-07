@@ -9,10 +9,45 @@
   const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   // ---------- saved settings (only in this browser) ----------
-  const settings = { fontSize: 0, ambient: true, dark: false, word: -1, marks: [], started: false }; // word -1 = the cover
+  const settings = { fontSize: 0, ambient: true, dark: false, word: -1, marks: [], started: false, // word -1 = the cover
+    streak: { count: 0, last: "", freezes: 0 } }; // last = local date "YYYY-MM-DD" of the last finished scene
   try { Object.assign(settings, JSON.parse(localStorage.getItem("ambient-reading") || "{}")); } catch (e) {}
   function save() {
     try { localStorage.setItem("ambient-reading", JSON.stringify(settings)); } catch (e) {}
+  }
+
+  // ---------- daily streak: finish one scene a day ----------
+  // One missed day is forgiven if a freeze is saved. A freeze is earned every 7 days (hold at most 2).
+  const MAX_FREEZES = 2;
+  function dateKey(d) {
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  }
+  function daysSince(key) {
+    const [y, m, d] = key.split("-").map(Number);
+    const now = new Date();
+    return Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(y, m - 1, d)) / 86400000);
+  }
+  // The streak still alive today (0 if it is broken).
+  function currentStreak() {
+    const s = settings.streak;
+    if (!s.last) return 0;
+    const gap = daysSince(s.last);
+    if (gap <= 1) return s.count;
+    if (gap === 2 && s.freezes > 0) return s.count;
+    return 0;
+  }
+  const doneToday = () => settings.streak.last === dateKey(new Date());
+  // Called when the reader finishes a scene. Counts once per day.
+  function finishScene() {
+    const s = settings.streak;
+    if (doneToday()) return;
+    const gap = s.last ? daysSince(s.last) : 0;
+    if (gap === 1) s.count += 1;
+    else if (gap === 2 && s.freezes > 0) { s.freezes -= 1; s.count += 1; }
+    else s.count = 1;
+    s.last = dateKey(new Date());
+    if (s.count % 7 === 0) s.freezes = Math.min(MAX_FREEZES, s.freezes + 1);
+    save();
   }
 
   const words = story.paragraphs.map((p) => p.split(" "));
@@ -40,6 +75,16 @@
       ? `${pct}% · ${minutes(totalWords - read)} min left`
       : `${minutes(totalWords)} min read`;
     $("readBtn").querySelector("span").textContent = read > 0 ? "Continue" : "Read";
+    $("streakText").textContent = streakLine();
+  }
+
+  // One quiet line under the book: the streak, or a nudge to keep it.
+  function streakLine() {
+    const n = currentStreak();
+    const freeze = settings.streak.freezes > 0 && n > 0 ? ` · ${settings.streak.freezes} freeze saved` : "";
+    if (doneToday()) return `Today's scene done · ${n}-day streak${freeze}`;
+    if (n > 0) return `Read today's scene to keep your ${n}-day streak${freeze}`;
+    return "Read one scene a day to start a streak";
   }
 
   // the three tabs: this one book is ready and stored on this device
@@ -252,11 +297,13 @@
     pageEl.innerHTML = `<div class="cover-in hook">
       <p class="series">Scene ${pg.ep + 1} of ${scenes.length} complete</p>
       <div class="dots">${scenes.map((_, k) => `<i class="${k <= pg.ep ? "on" : ""}"></i>`).join("")}</div>
+      <p class="streak"></p>
       <p class="teaser"></p>
       <button class="primary" data-act="next-scene">Next scene <span aria-hidden="true">↑</span></button>
       <button class="quiet-btn" data-act="stop">Stop here</button>
       <p class="hint">Swipe up for the next scene</p></div>`;
     pageEl.querySelector(".teaser").textContent = teaser + " …";
+    pageEl.querySelector(".streak").textContent = doneToday() ? `Today's scene done · ${currentStreak()}-day streak` : "";
   }
 
   function applyScene(entry) {
@@ -278,6 +325,7 @@
     const dir = i > index ? 1 : -1;
     const old = index;
     index = i;
+    if (dir > 0 && (pages[i].type === "hook" || pages[i].type === "end")) finishScene();
     settings.word = pages[i].word;
     save();
     fontMenu.hidden = true;
