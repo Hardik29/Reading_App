@@ -1,6 +1,6 @@
 // Scenes (short episodes, like Reels). The story is split into scenes of about 2-4 minutes.
 // A scene ends at a paragraph end, and where the story's own scene changes, if the scene has enough words by then.
-// Uses: window.STORY (story.js).
+// Uses: window.STORY (data/story.js).
 // Adds: AR.story, AR.words, AR.totalWords, AR.scenes, AR.sceneOfPara(para), AR.sceneFor(para), AR.sceneNames.
 window.AR = window.AR || {};
 (() => {

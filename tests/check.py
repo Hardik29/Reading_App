@@ -10,7 +10,8 @@ Opens the reader at phone and laptop sizes and checks that:
   4. turning pages never blocks the page for long (no "long tasks" over 300 ms),
   5. the bedtime switch dims the screen and is saved,
   6. finishing a scene starts the daily streak, and a saved freeze keeps it over one missed day,
-  7. resizing the window while reading re-fits the pages without errors.
+  7. resizing the window while reading re-fits the pages without errors,
+  8. settings saved by an older version (no scene or freeze fields) still load.
 Exits with code 1 if anything fails.
 """
 import pathlib
@@ -114,6 +115,23 @@ def resize_check(browser):
     return [f"[resize] {p}" for p in problems]
 
 
+def old_settings_check(browser):
+    """Settings saved by an older version load: the reader opens at the saved word."""
+    problems = []
+    page = browser.new_page(viewport={"width": 390, "height": 844})
+    page.on("pageerror", lambda e: problems.append(f"script error: {e}"))
+    page.add_init_script("""localStorage.setItem('ambient-reading', JSON.stringify(
+      {started: true, word: 500, streak: {count: 3, last: '2026-12-06', freezes: 0}, bedtime: null}))""")
+    page.goto(PAGE)
+    page.click("#readBtn")
+    page.wait_for_function("AR.reader.index >= 0", timeout=90000)  # the first page shows once the scenes are painted
+    word = page.evaluate("AR.reader.pages[AR.reader.index].word")
+    if word > 500:
+        problems.append(f"old settings: reader opened at word {word}, after the saved word 500")
+    page.close()
+    return [f"[old settings] {p}" for p in problems]
+
+
 def main():
     with sync_playwright() as p:
         browser = p.chromium.launch(args=sys.argv[1:])  # e.g. --use-gl=angle on machines without a GPU
@@ -121,6 +139,7 @@ def main():
         for size in SIZES:
             problems += check(browser, *size)
         problems += resize_check(browser)
+        problems += old_settings_check(browser)
         browser.close()
     if problems:
         print("\n".join(problems))

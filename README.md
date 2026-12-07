@@ -13,21 +13,21 @@ Open `index.html` in a browser, then press Read. To turn the page, tap the right
 | File | What it does |
 | --- | --- |
 | `data/chesterton-brown.txt` | The original public-domain text |
-| `tools/build_story.py` | Splits the story into paragraphs, tags where each scene starts, and writes `story.js` |
-| `story.js` | The prepared book: its paragraphs and scene timeline (generated) |
+| `tools/build_story.py` | Splits the story into paragraphs, tags where each scene starts, and writes `data/story.js` |
+| `data/story.js` | The prepared book: its paragraphs and scene timeline (generated) |
 | `js/core/` | Saved settings, the daily streak and bedtime mode |
 | `js/reader/` | Library and reader: splits the story into 2-4 minute scenes, fits the text into pages, handles page turns, swipe-up to the next scene, bookmarks and the Aa menu |
 | `js/main.js` | Start-up |
-| `tests/check.py` | Automated checks to run before each commit |
+| `tests/` | `check.py` automated checks to run before each commit; `screens.py` screenshot capture and compare |
 | `js/stage/` | The stage, painted with [p5.brush](https://github.com/acamposuribe/p5.brush): each scene is painted once (watercolour sky, hills, sea, houses, trees), Father Brown is brushed on top and walks on page turns, with birds and leaves |
 | `vendor/` | p5.js 2.x (LGPL-2.1) and p5.brush (MIT), kept locally so the reader works offline |
-| `styles.css` | Layout and the colours of each scene |
-| `desgin/` | Reference images for the visual style |
+| `css/` | Layout and the colours of each scene (`scenes.css`) |
+| `design/` | Reference images for the visual style |
 
 To rebuild the story data:
 
 ```
-python tools/build_story.py data/chesterton-brown.txt story.js
+python tools/build_story.py data/chesterton-brown.txt data/story.js
 ```
 
 ## Checks before every commit

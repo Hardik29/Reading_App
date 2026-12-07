@@ -1,6 +1,6 @@
 // Paints one scene's still backdrop (sky, sun, clouds, hills, sea, houses, ground) into an image.
 // Uses: AR.WORLD, AR.paint, AR.paletteFor, the global `brush`.
-// Adds: AR.paintPlate(p, sceneId, view) -> p5.Image. view = { scale, top }.
+// Adds: AR.paintPlate(p, sceneId, view) -> p5.Image. view = { scale, top, offset }.
 window.AR = window.AR || {};
 (() => {
   const { W: WORLD_W, GROUND, BOTTOM, EDGE } = AR.WORLD;

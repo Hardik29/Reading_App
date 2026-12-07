@@ -1,4 +1,4 @@
-/* Scene palette: the :root/.scene-probe defaults and one [data-scene=...] block per scene. art.js reads these via .scene-probe. */
+/* Scene palette: the :root/.scene-probe defaults and one [data-scene=...] block per scene. js/stage/ reads these via .scene-probe. */
 
 :root, .scene-probe {
   color-scheme: light dark;

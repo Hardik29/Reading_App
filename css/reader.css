@@ -6,6 +6,7 @@
   grid-template-rows: auto minmax(0, 1fr) var(--action-h); --action-h: calc(min(100vw, 620px) * .52); }
 body.classic #read { --action-h: 64px; --page-ink: var(--ink); }
 :root { --page-ink: var(--ink); --page-muted: var(--muted); --star-op: 0; }
+/* These overrides must stay after the :root defaults (same specificity) so they win. */
 [data-scene=twilight] { --star-op: .25; --page-muted: #5e2c26; }
 [data-scene=dark] { --star-op: .9; --page-ink: #eef0f5; --page-muted: #b9c2d6; }
 [data-scene=idea] { --star-op: .7; --page-ink: #eef0f5; --page-muted: #b9c2d6; }
@@ -61,7 +62,7 @@ body.classic #read { --action-h: 64px; --page-ink: var(--ink); }
 @keyframes turnPrev { 0% { transform: none; opacity: 1; } 40% { transform: rotateY(28deg); opacity: 0; }
   41% { transform: rotateY(-10deg); opacity: 0; } 100% { transform: none; opacity: 1; } }
 
-/* the stage canvas (painted by art.js) fills the page behind the text */
+/* the stage canvas (painted by js/stage/) fills the page behind the text */
 #stage { position: absolute; inset: 0; z-index: 0; overflow: hidden; }
 #stage canvas { position: absolute; inset: 0; display: block; }
 body.classic #stage { visibility: hidden; }
