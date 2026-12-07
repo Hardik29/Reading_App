@@ -1,0 +1,64 @@
+/* Scene palette: the :root/.scene-probe defaults and one [data-scene=...] block per scene. art.js reads these via .scene-probe. */
+
+:root, .scene-probe {
+  color-scheme: light dark;
+  --fs: 20px;
+  --paper: #f6f1e5;
+  --ink: #26231e;
+  --muted: #7a7266;
+  --line: rgba(38, 35, 30, .12);
+  --accent: #3f6b5e;
+  --t: 1.6s;                   /* how long scene colours take to change */
+
+  /* scene palette — data-scene on <html> swaps these */
+  --sky-top: #f3ecda; --sky-bottom: #efe2c2;
+  --disc: #f2a93b; --disc-x: 430px; --disc-y: 320px;
+  --cloud: #fbf7ec; --cloud-op: .9;
+  --far: #a9bfae; --sea: #6f9e95; --shimmer: #eaf3ee;
+  --mid: #4d7a6a; --ground: #26453b; --grass: #26453b;
+  --house: #3e6658; --win: #f6e7b8; --house-op: 1;
+  --figure: #16191a; --tree: #16191a; --tree-op: 0;
+  --lamp: #16191a; --lamp-op: 0;
+  --ghost-op: 0; --mist-op: 0;
+  --leaf: #3f6b5e; --bird: #26231e; --caption: rgba(38, 35, 30, .65);
+}
+
+[data-scene=memory] {
+  --sky-top: #e1e3db; --sky-bottom: #cfd5cb; --disc: #f6f3e6; --disc-x: 300px; --disc-y: 295px;
+  --cloud: #f2f2ec; --far: #b9c2ba; --sea: #9fb0a9; --mid: #8c9b93; --ground: #687870; --grass: #687870;
+  --house: #7e8e86; --win: #e8e6da; --house-op: .6; --ghost-op: .38; --mist-op: .75; --leaf: #8c9b93;
+}
+[data-scene=wind] {
+  --sky-top: #eef0dc; --sky-bottom: #e2e6c8; --disc: #f4b85a; --disc-x: 470px; --disc-y: 305px;
+  --sea: #5b9089; --far: #9fbaa8; --leaf: #2f5a4c;
+}
+[data-scene=twilight] {
+  --sky-top: #f2956a; --sky-bottom: #d9604a; --disc: #f9c891; --disc-x: 380px; --disc-y: 340px;
+  --cloud: #f7a57c; --cloud-op: .55; --far: #8c5468; --sea: #3b2f55; --shimmer: #9c7fa8;
+  --mid: #2e2440; --ground: #1d1828; --grass: #1d1828; --house: #2e2440; --win: #f3b36b;
+  --tree-op: 1; --tree: #17121f; --figure: #120e18; --leaf: #2e2440; --bird: #3a2032; --caption: rgba(40, 18, 24, .7);
+}
+[data-scene=room] {
+  --sky-top: #c3c6c6; --sky-bottom: #aeb3b5; --disc: #d9dbd9; --disc-x: 470px; --disc-y: 315px;
+  --cloud: #d3d6d6; --far: #8f969a; --sea: #5f676d; --shimmer: #9aa3a8; --mid: #4c5357; --ground: #34393c;
+  --grass: #34393c; --house: #4c5357; --win: #c9c7b8; --tree-op: .9; --tree: #1c2023; --leaf: #4c5357;
+}
+[data-scene=dark] {
+  --sky-top: #1c2a47; --sky-bottom: #2e4066; --disc: #2e4066; --disc-y: 600px;
+  --cloud: #34466b; --cloud-op: .7; --far: #26334f; --sea: #18223b; --shimmer: #3b4c72;
+  --mid: #131b2e; --ground: #0d1322; --grass: #0d1322; --house: #131b2e; --win: #2a3550;
+  --tree-op: 1; --tree: #080c16; --figure: #05080f; --lamp: #080c16; --lamp-op: 0;
+  --mist-op: .35; --leaf: #26334f; --caption: rgba(220, 226, 240, .6);
+}
+[data-scene=idea] {
+  --sky-top: #22335a; --sky-bottom: #3b4f7a; --disc: #3b4f7a; --disc-y: 600px;
+  --cloud: #3f5280; --cloud-op: .7; --far: #2c3a5a; --sea: #1d2846; --shimmer: #56689a;
+  --mid: #172036; --ground: #0f1628; --grass: #0f1628; --house: #172036; --win: #f3c46b;
+  --tree-op: .7; --tree: #0a0f1c; --figure: #060912; --lamp: #0a0f1c; --lamp-op: 1; --caption: rgba(230, 232, 240, .65);
+}
+[data-scene=release] {
+  --sky-top: #f7b562; --sky-bottom: #f08f45; --disc: #fde6ad; --disc-x: 420px; --disc-y: 330px;
+  --cloud: #fbc786; --far: #d9844e; --sea: #c46a3c; --shimmer: #fbd3a0; --mid: #5f5a2a;
+  --ground: #2f3a1c; --grass: #2f3a1c; --house: #5f5a2a; --win: #ffe7a6; --tree-op: .25; --tree: #2f3a1c;
+  --figure: #1d200f; --lamp: #2f3a1c; --lamp-op: 1; --caption: rgba(60, 30, 10, .65);
+}

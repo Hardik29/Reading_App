@@ -1,0 +1,93 @@
+/* Reader: page, hook page, stage, loading, nav slider, bedtime. */
+
+/* ---------- reader ---------- */
+/* the scene fills the whole page; the text sits above the "action" strip at the bottom */
+#read { position: fixed; inset: 0; margin: 0 auto; max-width: 620px; color: var(--page-ink);
+  grid-template-rows: auto minmax(0, 1fr) var(--action-h); --action-h: calc(min(100vw, 620px) * .52); }
+body.classic #read { --action-h: 64px; --page-ink: var(--ink); }
+:root { --page-ink: var(--ink); --page-muted: var(--muted); --star-op: 0; }
+[data-scene=twilight] { --star-op: .25; --page-muted: #5e2c26; }
+[data-scene=dark] { --star-op: .9; --page-ink: #eef0f5; --page-muted: #b9c2d6; }
+[data-scene=idea] { --star-op: .7; --page-ink: #eef0f5; --page-muted: #b9c2d6; }
+:root[data-theme=dark] #stage { filter: brightness(.45); }
+:root[data-theme=dark] { --page-ink: var(--ink); --page-muted: var(--muted); }
+
+/* Bedtime: the whole screen (scene and text) goes dimmer, warmer and softer. The palette stays the same. */
+:root { transition: filter 1.5s ease; }
+:root[data-bedtime=on] { filter: brightness(.72) sepia(.3) contrast(.88); }
+.read-head { position: relative; z-index: 4; color: var(--page-ink); display: flex; align-items: center; gap: 4px; padding: 10px 10px 6px 6px; }
+.name { flex: 1; display: flex; flex-direction: column; line-height: 1.25; padding-left: 4px; }
+.name strong { font: 500 15px/1.3 "Jost", sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.name span { font-size: 14px; color: var(--page-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.aa { font: 500 21px/1 "Literata", Georgia, serif; }
+#markBtn[aria-pressed=true] .icon { fill: var(--accent); stroke: var(--accent); }
+
+
+.page-box { position: relative; z-index: 2; overflow: hidden; perspective: 1400px; cursor: pointer; }
+.page-box .page { color: var(--page-ink); }
+.page, .measure { height: 100%; width: 100%; overflow: hidden; padding: 18px 26px 10px;
+  font: var(--fs)/1.6 "Literata", Georgia, "Times New Roman", serif; hyphens: auto; }
+.measure { position: absolute; left: -9999px; top: 0; visibility: hidden; }
+.page p, .measure p { margin: 0 0 .8em; text-indent: 1.2em; }
+.page p.first, .page p.cont, .measure p.first, .measure p.cont { text-indent: 0; }
+.page p.first::first-letter { float: left; font-size: 3.2em; line-height: .9; padding: .06em .08em 0 0; font-weight: 600; }
+
+.cover-in { height: 100%; display: flex; flex-direction: column; justify-content: center; text-align: center; gap: .2em; }
+.cover-in p { text-indent: 0; }
+/* end-of-scene hook page */
+.hook { align-items: center; gap: 12px; }
+.hook .series { color: var(--page-muted); }
+.dots { display: flex; gap: 6px; justify-content: center; margin-bottom: 6px; }
+.dots i { width: 8px; height: 8px; border-radius: 50%; background: color-mix(in srgb, var(--page-ink) 22%, transparent); }
+.dots i.on { background: var(--accent); }
+.teaser { font: italic 1.05em/1.55 "Literata", Georgia, serif; margin: 6px 0 14px; max-width: 24em; }
+.hook .primary { min-width: 200px; justify-content: center; }
+.quiet-btn { height: 44px; min-width: 200px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--page-ink) 30%, transparent);
+  background: transparent; color: var(--page-ink); }
+.hook .hint { color: var(--page-muted); margin-top: 4px; }
+.hook .streak { font: 13px/1.4 "Jost", sans-serif; color: var(--page-muted); margin: 0; min-height: 1.4em; }
+.series { font: 500 11px/1.4 "Jost", sans-serif; letter-spacing: .28em; text-transform: uppercase; color: var(--muted); }
+.cover h1 { font-weight: 600; font-size: clamp(30px, 8vw, 42px); line-height: 1.08; margin: .2em 0; text-wrap: balance; }
+.byline { font-style: italic; color: var(--page-muted); margin: 0 0 1.1em; }
+.note { font: 15px/1.6 "Jost", sans-serif; color: var(--page-muted); max-width: 24em; margin: 0 auto; }
+.hint { font: 13px/1.4 "Jost", sans-serif; color: var(--accent); margin-top: 1.4em; }
+.end { font-style: italic; font-size: 1.3em; color: var(--page-muted); }
+.source { font: 13px/1.5 "Jost", sans-serif; color: var(--page-muted); }
+
+.turn-next .page { animation: turnNext .55s ease; transform-origin: left center; }
+.turn-prev .page { animation: turnPrev .55s ease; transform-origin: right center; }
+@keyframes turnNext { 0% { transform: none; opacity: 1; } 40% { transform: rotateY(-28deg); opacity: 0; }
+  41% { transform: rotateY(10deg); opacity: 0; } 100% { transform: none; opacity: 1; } }
+@keyframes turnPrev { 0% { transform: none; opacity: 1; } 40% { transform: rotateY(28deg); opacity: 0; }
+  41% { transform: rotateY(-10deg); opacity: 0; } 100% { transform: none; opacity: 1; } }
+
+/* the stage canvas (painted by art.js) fills the page behind the text */
+#stage { position: absolute; inset: 0; z-index: 0; overflow: hidden; }
+#stage canvas { position: absolute; inset: 0; display: block; }
+body.classic #stage { visibility: hidden; }
+
+/* loading screen while scenes are painted */
+.loading { position: absolute; inset: 0; z-index: 6; display: grid; place-items: center; background: var(--paper); color: var(--ink); }
+.loading[hidden] { display: none; }
+.loading-in { width: min(320px, 80%); text-align: center; }
+.loading-in .cover { margin: 0 auto 18px; }
+.loading-in h2 { font: 500 19px/1.3 "Jost", sans-serif; margin: 0 0 6px; }
+.loading-in .muted { font-size: 14px; margin-bottom: 18px; }
+.loading-in .meter { margin-bottom: 0; }
+
+/* page number and slider sit on the scene, like the mockup */
+.nav { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; display: flex; align-items: center; gap: 14px;
+  padding: 0 24px 18px; color: rgba(255, 255, 255, .92); text-shadow: 0 1px 3px rgba(0, 0, 0, .3); }
+body.classic .nav { color: var(--muted); text-shadow: none; }
+#pageNum { font-size: 14px; min-width: 58px; }
+#slider { flex: 1; appearance: none; -webkit-appearance: none; height: 22px; background: transparent; --fill: 0%; }
+#slider::-webkit-slider-runnable-track { height: 3px; border-radius: 2px;
+  background: linear-gradient(to right, currentColor var(--fill), color-mix(in srgb, currentColor 35%, transparent) var(--fill)); }
+#slider::-moz-range-track { height: 3px; border-radius: 2px; background: color-mix(in srgb, currentColor 35%, transparent); }
+#slider::-moz-range-progress { height: 3px; background: currentColor; }
+#slider::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -6.5px; border-radius: 50%;
+  background: #f6f1e5; border: 3px solid #26453b; }
+#slider::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: #f6f1e5; border: 3px solid #26453b; }
+.ready { width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: .3; transition: opacity .6s, background .6s; }
+.ready.on { opacity: 1; background: #bfe3a6; }
+

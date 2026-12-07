@@ -5,7 +5,7 @@
 //   trees, lamp). Painting is slow, so plates are painted ahead while you read.
 // - Every frame we only show the plate (panned when Father Brown walks), then brush
 //   Father Brown, birds and leaves on top. A fixed random seed keeps his strokes steady.
-// - Scene colours come from styles.css (the [data-scene=...] rules), so the palette lives in one place.
+// - Scene colours come from css/scenes.css (the [data-scene=...] rules), so the palette lives in one place.
 {
   const WORLD_W = 600;   // world units across the screen
   const GROUND = 470;    // y of the ground line, in world units
