@@ -48,6 +48,15 @@ window.AR = window.AR || {};
     } else {
       pg.pieces.forEach((piece) => pageEl.appendChild(AR.pieceEl(piece)));
     }
+    renderBar(i);
+  }
+
+  // The bar around the page: scene name, page number, slider and bookmark. It is not part of the
+  // flipping page, so a turn updates it at once (the page text waits until the page is hidden).
+  function renderBar(i) {
+    const { story, scenes } = AR;
+    const pages = reader.pages;
+    const pg = pages[i];
     $("pageNum").textContent = `${i + 1} / ${pages.length}`;
     $("barSub").textContent = pg.type === "cover" ? "I · " + story.title
       : `Scene ${Math.min(pg.ep + 1, scenes.length)} of ${scenes.length}`;
@@ -128,6 +137,7 @@ window.AR = window.AR || {};
     const ms = AR.TURN_MS * Stage.slow();   // the flip, the walk and the scene fade all take this long
     pageBox.style.setProperty("--turn-ms", ms + "ms");
     clearTimeout(renderTimer);
+    renderBar(i);
     renderTimer = setTimeout(() => render(i), Math.round(ms * 0.4));   // 40% = the keyframe where the page is hidden
     if (pages[i].scene !== pages[old].scene) applyScene(pages[i].scene);
     if (AR.settings.ambient) window.Stage.walk(i, prepareNext);
