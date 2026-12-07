@@ -59,6 +59,25 @@ def run(browser):
     if r["zero"]:
         problems.append("plan with chance 0 is not empty")
 
+    room = page.evaluate("""(() => {
+      const pages = AR.reader.pages, z = () => 0;   // chance 1, always the first middle page
+      const plan = AR.surprises.plan(pages, z, 1);
+      const eps = Object.keys(plan).map((i) => pages[i].ep);
+      const info = [];
+      for (const pg of pages) if (pg.type === "text" && pg.scene.scene === "room" && !info.some((r) => r.ep === pg.ep)) {
+        const next = pages.find((q) => q.type === "text" && q.ep === pg.ep + 1);
+        info.push({ ep: pg.ep, planned: eps.includes(pg.ep),
+          nextCanShow: !!next && (AR.surprises.MOOD[next.scene.scene] || "x") !== "lamp" && !!AR.surprises.MOOD[next.scene.scene],
+          nextPlanned: !!next && eps.includes(next.ep) });
+      }
+      return info;
+    })()""")
+    for r in room:
+        if r["planned"]:
+            problems.append(f"room scene {r['ep']} got a surprise it cannot show")
+        if r["nextCanShow"] and not r["nextPlanned"]:
+            problems.append(f"scene after room scene {r['ep']} was blocked")
+
     page.evaluate("AR.goTo(0, false)")
     page.evaluate("AR.surprises.replan(1); __long.length = 0")   # forget long tasks from opening the book
     read_through(page)

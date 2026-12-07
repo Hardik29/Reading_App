@@ -1,11 +1,14 @@
 // F6 small surprises: now and then a short painted moment on the stage (a flock, a fox, a lamp flicker, a star).
 // About half the scenes get one (a quarter at bedtime), never in two scenes in a row, at most one per scene.
-// Uses: AR.pageHooks, AR.reader.pages, AR.root.dataset.bedtime, window.Stage.surprise.
+// Uses: AR.paletteFor, AR.pageHooks, AR.reader.pages, AR.root.dataset.bedtime, window.Stage.surprise.
 // Adds: AR.surprises = { MOOD, plan(pages, rand, chance, used), replan(chance), shown }.
 window.AR = window.AR || {};
 (() => {
   // Which surprise fits which scene mood. "memory" (fog and remembering) gets none.
   const MOOD = { seafront: "flock", wind: "flock", twilight: "fox", room: "lamp", dark: "fox", idea: "star", release: "lamp" };
+
+  // Can this scene's palette show this kind? The lamp needs a visible lamp (room has none).
+  const canShow = (kind, scene) => !!kind && (kind !== "lamp" || AR.paletteFor(scene).lampOp > 0.05);
 
   // { pageIndex: kind }. Per scene (ep): with chance `chance`, one text page from the middle of the scene
   // (not the first or last text page). A scene right after one with a surprise gets none.
@@ -26,7 +29,7 @@ window.AR = window.AR || {};
         const middle = idx.slice(1, -1);
         const k = middle[Math.floor(rand() * middle.length)];
         const kind = MOOD[pages[k].scene.scene];
-        if (kind) { out[k] = kind; had = true; }
+        if (canShow(kind, pages[k].scene.scene)) { out[k] = kind; had = true; }   // a scene that cannot show one does not count
       }
       prevHad = had;
     }

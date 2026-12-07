@@ -88,6 +88,7 @@ window.AR = window.AR || {};
     function showScene(id) {
       fadeFrom = plates[scene] ? scene : null; fadeStart = p.millis(); scene = id;
       if (id === "release") AR.particles.clear();
+      surprise = null;   // F6: a surprise never carries over into the next scene
       wake();
     }
 
