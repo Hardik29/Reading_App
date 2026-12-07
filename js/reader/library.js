@@ -17,7 +17,7 @@ window.AR = window.AR || {};
   document.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => showView(b.dataset.go)));
 
   // ================= LIBRARY =================
-  $("cardTitle").textContent = story.title;
+  $("cardTitle").textContent = "The Wisdom of Father Brown";  // book title; story.title is the chapter
   $("readBtn").addEventListener("click", () => showView("read"));
   $("detailsBtn").addEventListener("click", () => showView("prepare"));
 

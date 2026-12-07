@@ -1,6 +1,6 @@
 // Showing a page, turning pages, and moving between scenes.
 // Uses: AR.settings, AR.save, AR.streak, AR.story, AR.words, AR.scenes, AR.pieceEl, AR.$, AR.root, Stage.*.
-// Adds: AR.reader = { pages, index }, AR.render(i), AR.goTo(i, animate, walkOnJump),
+// Adds: AR.teaserFor(ep), AR.reader = { pages, index }, AR.render(i), AR.goTo(i, animate, walkOnJump),
 //       AR.pageHooks (callbacks (i, old, animate) run at the end of goTo), AR.next(), AR.prev(), AR.nextScene(), AR.prevScene().
 window.AR = window.AR || {};
 (() => {
@@ -13,6 +13,17 @@ window.AR = window.AR || {};
 
   $("barTitle").textContent = "The Wisdom of Father Brown";
   $("barSub").textContent = "I · " + AR.story.title;
+
+  // Teaser for the hook page of scene ep: the start of scene ep + 1, cut at a sentence end.
+  function teaserFor(ep) {
+    const w = AR.words[AR.scenes[ep + 1].from].slice(0, 30);
+    const end = w.findIndex((x, k) => k >= 5 && /[.!?][’”)]*$/.test(x));
+    if (end >= 0) return w.slice(0, end + 1).join(" ");
+    const part = w.slice(0, 24);
+    while (part.length > 1 && part[part.length - 1].replace(/\W/g, "").length < 3) part.pop();
+    return part.join(" ") + " …";
+  }
+  AR.teaserFor = teaserFor;
 
   function render(i) {
     const { story, scenes } = AR;
@@ -47,9 +58,7 @@ window.AR = window.AR || {};
 
   // The page at the end of each scene: how far you are, a teaser, and a clear place to stop.
   function renderHook(pg) {
-    const { scenes, words } = AR;
-    const next = scenes[pg.ep + 1];
-    const teaser = words[next.from].slice(0, 16).join(" ");
+    const { scenes } = AR;
     pageEl.innerHTML = `<div class="cover-in hook">
       <p class="series">Scene ${pg.ep + 1} of ${scenes.length} complete</p>
       <div class="dots">${scenes.map((_, k) => `<i class="${k <= pg.ep ? "on" : ""}"></i>`).join("")}</div>
@@ -58,7 +67,7 @@ window.AR = window.AR || {};
       <button class="primary" data-act="next-scene">Next scene <span aria-hidden="true">↑</span></button>
       <button class="quiet-btn" data-act="stop">Stop here</button>
       <p class="hint">Swipe up for the next scene</p></div>`;
-    pageEl.querySelector(".teaser").textContent = teaser + " …";
+    pageEl.querySelector(".teaser").textContent = AR.teaserFor(pg.ep);
     pageEl.querySelector(".streak").textContent = AR.streak.doneToday() ? `Today's scene done · ${AR.streak.current()}-day streak` : "";
   }
 
