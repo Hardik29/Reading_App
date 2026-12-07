@@ -10,7 +10,8 @@
 
   // ---------- saved settings (only in this browser) ----------
   const settings = { fontSize: 0, ambient: true, dark: false, word: -1, marks: [], started: false, // word -1 = the cover
-    streak: { count: 0, last: "", freezes: 0 } }; // last = local date "YYYY-MM-DD" of the last finished scene
+    streak: { count: 0, last: "", freezes: 0 }, // last = local date "YYYY-MM-DD" of the last finished scene
+    bedtime: null }; // the reader's own bedtime choice: { on, period }, kept until the next 9 pm or 6 am
   try { Object.assign(settings, JSON.parse(localStorage.getItem("ambient-reading") || "{}")); } catch (e) {}
   function save() {
     try { localStorage.setItem("ambient-reading", JSON.stringify(settings)); } catch (e) {}
@@ -484,10 +485,35 @@
     setAmbient(e.target.checked); save(); openReader(); fontMenu.hidden = false;
   });
 
+  // Bedtime: the whole screen dims and warms, and motion slows. It turns on by itself from 9 pm
+  // to 6 am. Flipping the switch overrides that until the next 9 pm or 6 am.
+  const NIGHT_FROM = 21, NIGHT_TO = 6;
+  const isNight = (d) => d.getHours() >= NIGHT_FROM || d.getHours() < NIGHT_TO;
+  function periodKey() {   // "night 2026-12-07" lasts from 9 pm on the 7th to 6 am on the 8th
+    const d = new Date();
+    if (!isNight(d)) return "day " + dateKey(d);
+    if (d.getHours() < NIGHT_TO) d.setDate(d.getDate() - 1);
+    return "night " + dateKey(d);
+  }
+  function applyBedtime() {
+    const choice = settings.bedtime;
+    const on = choice && choice.period === periodKey() ? choice.on : isNight(new Date());
+    root.dataset.bedtime = on ? "on" : "off";
+    $("bedToggle").checked = on;
+    window.Stage.setBedtime(on);
+  }
+  $("bedToggle").addEventListener("change", (e) => {
+    settings.bedtime = { on: e.target.checked, period: periodKey() };
+    save();
+    applyBedtime();
+  });
+  setInterval(applyBedtime, 60000);   // so it turns on at 9 pm while someone is reading
+
   // ---------- start ----------
   setFontSize(settings.fontSize);
   setDark(settings.dark);
   setAmbient(settings.ambient);
+  applyBedtime();
   // The very first time, skip the library and the cover: start inside the story, at scene 1.
   // After that, open on the library.
   const firstVisit = !settings.started;

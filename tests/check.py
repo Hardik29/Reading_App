@@ -8,7 +8,8 @@ Opens the reader at phone and laptop sizes and checks that:
   2. no page's text overflows,
   3. swipe-up scene navigation works,
   4. turning pages never blocks the page for long (no "long tasks" over 300 ms),
-  5. finishing a scene starts the daily streak, and a saved freeze keeps it over one missed day.
+  5. the bedtime switch dims the screen and is saved,
+  6. finishing a scene starts the daily streak, and a saved freeze keeps it over one missed day.
 Exits with code 1 if anything fails.
 """
 import pathlib
@@ -60,6 +61,15 @@ def check(browser, name, width, height):
     after = page.inner_text("#barSub")
     if before == after:
         problems.append(f"swipe-up to next scene did nothing ({before})")
+
+    # bedtime: the switch flips the dimmed screen, and the choice is saved
+    before = page.get_attribute("html", "data-bedtime")
+    page.click("#fontBtn")
+    page.click("#bedToggle")
+    after = page.get_attribute("html", "data-bedtime")
+    saved = page.evaluate("JSON.parse(localStorage.getItem('ambient-reading')).bedtime")
+    if before not in ("on", "off") or after == before or not saved or saved["on"] != (after == "on"):
+        problems.append(f"bedtime switch did not work: {before} -> {after}, saved {saved}")
 
     # daily streak: paging through the book finished scenes today
     streak = page.evaluate("JSON.parse(localStorage.getItem('ambient-reading')).streak")

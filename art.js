@@ -55,6 +55,7 @@
     let walkFrom = 0, walkTo = 0, walkStart = 0, walkDone = null;
     let scene = "seafront", fadeFrom = null, fadeStart = 0;
     let ambientOn = true;
+    let slow = 1;         // bedtime: 1.6, so walks, fades and birds take longer
     let ready = false;    // true once the canvas exists
     const plates = {};    // scene id -> painted p5.Graphics
     const particles = []; // birds and leaves
@@ -320,7 +321,7 @@
         if (q.kind === "bird") {
           const x = -40 + t * (WORLD_W + 120), y = q.y - t * 30;
           for (let k = 0; k < 4; k++) {
-            const bx = x + k * 13, by = y + (k % 2) * 6, flap = Math.sin(now / 90 + k) * 3;
+            const bx = x + k * 13, by = y + (k % 2) * 6, flap = Math.sin(now / (90 * slow) + k) * 3;
             strokeLine("pen", pal.bird, 0.8, bx, by, bx + 4, by - 3 + flap);
             strokeLine("pen", pal.bird, 0.8, bx + 4, by - 3 + flap, bx + 8, by);
           }
@@ -352,8 +353,8 @@
     setInterval(() => {
       if (!ready || !ambientOn || reduceMotion || document.hidden) return;
       const now = p.millis();
-      if (birdScenes.includes(scene) && now > nextBird) { spawn("bird"); nextBird = now + 16000 + Math.random() * 14000; wake(); }
-      if (leafEvery[scene] && now > nextLeaf) { spawn("leaf"); nextLeaf = now + leafEvery[scene] * (0.6 + Math.random() * 0.8); wake(); }
+      if (birdScenes.includes(scene) && now > nextBird) { spawn("bird"); nextBird = now + (16000 + Math.random() * 14000) * slow * slow; wake(); }
+      if (leafEvery[scene] && now > nextLeaf) { spawn("leaf"); nextLeaf = now + leafEvery[scene] * (0.6 + Math.random() * 0.8) * slow * slow; wake(); }
     }, 1000);
 
     function measureWorld() {
@@ -378,7 +379,7 @@
       const cur = plates[scene];
       if (!cur) { p.pop(); return; }
       if (fadeFrom && plates[fadeFrom]) {
-        const k = Math.min(1, (now - fadeStart) / 1600);
+        const k = Math.min(1, (now - fadeStart) / (1600 * slow));
         drawPlate(plates[fadeFrom], 255);
         drawPlate(cur, 255 * k);
         if (k >= 1) fadeFrom = null;
@@ -396,7 +397,7 @@
       // walking
       let swing = 0, bob = 0;
       if (walkT >= 0) {
-        const t = Math.min(1, (now - walkStart) / 1600);
+        const t = Math.min(1, (now - walkStart) / (1600 * slow));
         const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
         offset = walkFrom + (walkTo - walkFrom) * e;
         const strength = Math.sin(Math.PI * t);
@@ -457,6 +458,8 @@
       },
       isPainted(ids) { return ids.every((id) => plates[id]); },
       setAmbient(on) { ambientOn = on; if (!on) particles.length = 0; wake(); },
+      // Bedtime: slower walks and fades, and birds and leaves come about 2.5 times less often.
+      setBedtime(on) { slow = on ? 1.6 : 1; },
       fit() {
         if (!ready) return;
         const r = stageEl.getBoundingClientRect();
