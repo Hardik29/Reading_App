@@ -9,7 +9,8 @@ Opens the reader at phone and laptop sizes and checks that:
   3. swipe-up scene navigation works,
   4. turning pages never blocks the page for long (no "long tasks" over 300 ms),
   5. the bedtime switch dims the screen and is saved,
-  6. finishing a scene starts the daily streak, and a saved freeze keeps it over one missed day.
+  6. finishing a scene starts the daily streak, and a saved freeze keeps it over one missed day,
+  7. resizing the window while reading re-fits the pages without errors.
 Exits with code 1 if anything fails.
 """
 import pathlib
@@ -95,12 +96,31 @@ def check(browser, name, width, height):
     return [f"[{name}] {p}" for p in problems]
 
 
+def resize_check(browser):
+    """Open the reader at phone size, then resize to laptop size mid-read."""
+    import re
+    problems = []
+    page = browser.new_page(viewport={"width": 390, "height": 844})
+    page.on("pageerror", lambda e: problems.append(f"script error: {e}"))
+    page.goto(PAGE)
+    page.wait_for_selector("#loading", state="hidden", timeout=90000)
+    page.wait_for_timeout(500)
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.wait_for_timeout(600)
+    num = page.inner_text("#pageNum")
+    if not re.match(r"^\d+ / \d+$", num):
+        problems.append(f"page number after resize is {num!r}")
+    page.close()
+    return [f"[resize] {p}" for p in problems]
+
+
 def main():
     with sync_playwright() as p:
         browser = p.chromium.launch(args=sys.argv[1:])  # e.g. --use-gl=angle on machines without a GPU
         problems = []
         for size in SIZES:
             problems += check(browser, *size)
+        problems += resize_check(browser)
         browser.close()
     if problems:
         print("\n".join(problems))
