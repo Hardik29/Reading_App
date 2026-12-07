@@ -1,5 +1,8 @@
 """Opening the book is fast: the first page shows within 8 s, the rest paints in the background."""
+import io
 import time
+
+from PIL import Image
 
 from check import PAGE, watch
 
@@ -57,4 +60,29 @@ def run(browser):
     if not 0 <= diff < 0.01:
         problems.append(f"scene {first} painted twice differs (mean diff {diff})")
     ctx.close()
+    return [f"[open] {p}" for p in problems] + run_waiting(browser)
+
+
+def hero_drawn(page, width, height):
+    """True when the stage strip under the waiting screen has dark (brushed) pixels where Father Brown stands."""
+    for _ in range(20):
+        if page.evaluate("!document.getElementById('loading').hidden"):
+            shot = Image.open(io.BytesIO(page.screenshot())).convert("L")
+            area = shot.crop((width // 2 - 70, height - 140, width // 2 + 70, height - 50))
+            if sum(1 for v in area.getdata() if v < 100) > 50:
+                return True
+        page.wait_for_timeout(150)
+    return False
+
+
+def run_waiting(browser):
+    """While the book opens, Father Brown is on screen (also with reduced motion: one still frame)."""
+    problems = []
+    for name, reduced in (("walking", "no-preference"), ("reduced motion", "reduce")):
+        ctx = browser.new_context(viewport={"width": 390, "height": 844}, reduced_motion=reduced)
+        page = ctx.new_page()
+        page.goto(PAGE)
+        if not hero_drawn(page, 390, 844):
+            problems.append(f"waiting screen ({name}): no Father Brown drawn on the stage strip")
+        ctx.close()
     return [f"[open] {p}" for p in problems]
