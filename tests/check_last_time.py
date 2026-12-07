@@ -1,0 +1,79 @@
+"""F7 'Last time' strip: one line above the page on return, gone after 5 s, on tap or on a page turn."""
+import json
+import re
+import time
+
+from check import PAGE, watch  # noqa: F401
+
+HOUR = 3600 * 1000
+
+
+def open_reader(browser, seed, problems):
+    page = browser.new_page(viewport={"width": 390, "height": 844})
+    watch(page, problems)
+    page.add_init_script(f"localStorage.setItem('ambient-reading', JSON.stringify({json.dumps(seed)}))")
+    page.goto(PAGE)
+    page.click("#readBtn")
+    page.wait_for_function("AR.reader.index >= 0", timeout=90000)
+    return page
+
+
+def run(browser):
+    problems = []
+    ago = lambda h: int(time.time() * 1000) - h * HOUR  # noqa: E731
+    seed = {"started": True, "word": 2000, "lastSeen": ago(9)}
+
+    page = open_reader(browser, seed, problems)
+    page.wait_for_selector("#lastTime", state="visible", timeout=5000)
+    text = page.inner_text("#lastTime")
+    sent = page.evaluate("AR.lastTime.lastSentences(2000)")
+    body = page.evaluate("AR.words.flat().slice(0, 2000).join(' ')")
+    if not sent or re.sub(r"^… ", "", sent) not in body:
+        problems.append(f"sentences not from book text before the saved word: {sent!r}")
+    if not re.search(r"[.!?][’”)]*$", sent):
+        problems.append(f"sentences do not end on a full stop: {sent!r}")
+    if not text.strip():
+        problems.append("strip is empty")
+    box = page.evaluate("(() => { const r = document.getElementById('lastTime').getBoundingClientRect(); return r.height; })()")
+    if box > 24:
+        problems.append(f"strip is not one line: height {box}")
+    if not page.is_visible("#page"):
+        problems.append("page text hidden while strip shows")
+    style = page.evaluate("(() => { const s = getComputedStyle(document.getElementById('lastTime')); return [s.boxShadow, s.borderTopWidth, s.backgroundColor]; })()")
+    if style[0] != "none" or style[1] != "0px" or style[2] != "rgba(0, 0, 0, 0)":
+        problems.append(f"strip has box styling: {style}")
+    idx = page.evaluate("AR.reader.index")
+    page.click("#lastTime")
+    page.wait_for_selector("#lastTime", state="hidden", timeout=3000)
+    if page.evaluate("AR.reader.index") != idx:
+        problems.append("tap on strip turned the page")
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.wait_for_timeout(800)
+    if page.is_visible("#lastTime"):
+        problems.append("strip came back after resize")
+    page.close()
+
+    page = open_reader(browser, seed, problems)
+    page.wait_for_selector("#lastTime", state="visible", timeout=5000)
+    page.wait_for_selector("#lastTime", state="hidden", timeout=8000)  # self-hides after 5 s
+    page.close()
+
+    page = open_reader(browser, seed, problems)
+    page.wait_for_selector("#lastTime", state="visible", timeout=5000)
+    idx = page.evaluate("AR.reader.index")
+    page.keyboard.press("ArrowRight")
+    page.wait_for_selector("#lastTime", state="hidden", timeout=3000)
+    page.wait_for_timeout(400)
+    if page.evaluate("AR.reader.index") != idx + 1:
+        problems.append("page did not turn with the strip showing")
+    page.close()
+
+    for name, s in [("1 hour", {**seed, "lastSeen": ago(1)}),
+                    ("no lastSeen", {"started": True, "word": 2000}),
+                    ("word 0", {**seed, "word": 0})]:
+        page = open_reader(browser, s, problems)
+        page.wait_for_timeout(800)
+        if page.is_visible("#lastTime"):
+            problems.append(f"strip shown for case: {name}")
+        page.close()
+    return [f"[last-time] {p}" for p in problems]
