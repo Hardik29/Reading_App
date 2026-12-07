@@ -27,11 +27,47 @@ def open_reader(browser, problems, **opts):
 
 
 def top_shot(page):
-    """The top 45% of the screen with the page text and header hidden."""
+    """The stage band below the page text (sun, hills and sea), down to the slider, with the text and header hidden."""
+    y0, y1 = page.evaluate("""[Math.ceil(document.getElementById('pageBox').getBoundingClientRect().bottom),
+      Math.floor(document.getElementById('slider').getBoundingClientRect().top)]""")
     page.add_style_tag(content="#pageBox, .read-head { visibility: hidden !important; }")
-    png = page.screenshot(clip={"x": 0, "y": 0, "width": 390, "height": 380})
+    png = page.screenshot(clip={"x": 0, "y": y0, "width": 390, "height": y1 - y0})
     page.evaluate("document.querySelector('style:last-of-type').remove()")
     return Image.open(io.BytesIO(png)).convert("RGB")
+
+
+def band_rows(page):
+    """Screen rows of the stage band that holds the far hills and the top of the sea (world y 310..372)."""
+    w, h = page.evaluate("[innerWidth, innerHeight]")
+    scale = w / 600
+    top = 560 - h / scale
+    return round((310 - top) * scale), round((372 - top) * scale)
+
+
+def seam_ratio(page):
+    """Jump across the column where two copies of the backdrop meet, compared with the median jump
+    between neighbouring columns of the hills and sea. A hard cut (the plate's edge showing) makes this
+    far bigger than 1; smooth art stays near 1. (The sun and houses add their own edges elsewhere,
+    so only the meeting column is looked at.)"""
+    y0, y1 = band_rows(page)
+    pan = page.evaluate("Stage.state().offset * AR.WORLD.FAR")
+    seam = round((600 * (int(pan // 600) + 1) - pan) * 390 / 600)   # screen x where one copy ends and the next starts
+    page.add_style_tag(content="#pageBox, .read-head { visibility: hidden !important; }")
+    png = page.screenshot(clip={"x": 0, "y": y0, "width": 390, "height": y1 - y0})
+    page.evaluate("document.querySelector('style:last-of-type').remove()")
+    im = Image.open(io.BytesIO(png)).convert("RGB")
+    w, h = im.size
+    px = im.load()
+    jumps = []
+    for x in range(w - 1):
+        total = 0
+        for y in range(h):
+            a, b = px[x, y], px[x + 1, y]
+            total += abs(a[0] - b[0]) + abs(a[1] - b[1]) + abs(a[2] - b[2])
+        jumps.append(total / (3 * h))
+    median = max(sorted(jumps)[len(jumps) // 2], 0.5)
+    at = max(jumps[max(0, seam - 2):seam + 2])
+    return at / median, seam
 
 
 def set_bedtime(page, on):
@@ -74,14 +110,25 @@ def run(browser):
     if st[0]["offset"] != st[1] * step:
         problems.append(f"offset {st[0]['offset']} is not index {st[1]} * {step}")
 
-    # the top half changes and the backdrop pans by 45 world units
+    # the stage band changes and the backdrop pans by 45 world units
     diff = sum(ImageStat.Stat(ImageChops.difference(before_img, top_shot(page))).mean) / 3
     pan = (st[0]["pan"] - before["pan"]) % 600
-    print(f"[sync] top half diff {diff:.2f}, pan {pan:.1f}")
+    print(f"[sync] stage band diff {diff:.2f}, pan {pan:.1f}")
     if diff <= 2.0:
-        problems.append(f"top half barely changed on a page turn (mean diff {diff:.2f}, need > 2.0)")
+        problems.append(f"stage band barely changed on a page turn (mean diff {diff:.2f}, need > 2.0)")
     if abs(pan - 45) > 0.5:
         problems.append(f"backdrop pan moved {pan:.1f}, want 45")
+
+    # no seam where two copies of the backdrop meet, at several pans
+    for i in (3, 5, 7):
+        page.evaluate(f"AR.goTo({i}, false)")
+        page.wait_for_timeout(600)
+        ratio, seam = seam_ratio(page)
+        print(f"[sync] page {i}: seam at x={seam}, jump {ratio:.1f}x the median")
+        if ratio > 4:
+            problems.append(f"backdrop seam at x={seam} on page {i}: jump {ratio:.1f}x the median (limit 4)")
+    page.evaluate("AR.goTo(%d, false)" % (st[1]))
+    page.wait_for_timeout(300)
 
     # fast turns: 6 presses, 80 ms apart; none dropped, none backlogged
     k = page.evaluate("AR.reader.index")

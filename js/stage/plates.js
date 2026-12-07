@@ -147,11 +147,8 @@ window.AR = window.AR || {};
     step(() => {
       if (pal.mistOp <= 0.05) return;
       const c = p.color(255);
-      // a blob that crosses x = 0 or x = WORLD_W is painted again one world over, so the repeating plate has no seam
       fillShape(blobPts(160, 392, 200, 12), c, 120 * pal.mistOp, 0.3);
-      fillShape(blobPts(160 + WORLD_W, 392, 200, 12), c, 120 * pal.mistOp, 0.3);
       fillShape(blobPts(450, 425, 190, 10), c, 110 * pal.mistOp, 0.3);
-      fillShape(blobPts(450 - WORLD_W, 425, 190, 10), c, 110 * pal.mistOp, 0.3);
     });
 
     // ground (the trees, lamp post and grass are drawn each frame: see AR.drawNear)

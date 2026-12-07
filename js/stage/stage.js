@@ -131,12 +131,20 @@ window.AR = window.AR || {};
     // How far the backdrop has moved, in world units (it moves FAR times as much as the near layer).
     const panNow = () => (((view.offset * AR.WORLD.FAR) % WORLD_W) + WORLD_W) % WORLD_W;
 
-    // The painted backdrop moves slowly with the walk. One plate is one world wide and repeats, so draw it twice.
+    // The painted backdrop moves slowly with the walk. One plate is one world wide. The painting does not
+    // join up with itself (its two edges differ), so every second copy is drawn mirrored: the edges
+    // then meet as the same picture and no seam shows, however far the pan goes.
     function drawPlate(g, alpha) {
-      const x = -panNow() * view.scale;
+      const pan = view.offset * AR.WORLD.FAR;                // how far, in world units
+      const first = Math.floor(pan / WORLD_W);               // the copy at the left of the screen
       p.tint(255, alpha);
-      p.image(g, x, 0, p.width, p.height);
-      p.image(g, x + p.width, 0, p.width, p.height);
+      for (let n = first; n <= first + 1; n++) {
+        const x = (n * WORLD_W - pan) * view.scale;
+        p.push();
+        if (n % 2 === 0) p.translate(x, 0); else { p.translate(x + p.width, 0); p.scale(-1, 1); }
+        p.image(g, 0, 0, p.width, p.height);
+        p.pop();
+      }
       p.noTint();
     }
 
