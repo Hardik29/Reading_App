@@ -1,6 +1,6 @@
 // Showing a page, turning pages, and moving between scenes.
 // Uses: AR.settings, AR.save, AR.streak, AR.story, AR.words, AR.scenes, AR.pieceEl, AR.$, AR.root, Stage.*.
-// Adds: AR.teaserFor(ep), AR.reader = { pages, index }, AR.render(i), AR.goTo(i, animate, walkOnJump),
+// Adds: AR.bookTitle, AR.teaserFor(ep), AR.reader = { pages, index }, AR.render(i), AR.goTo(i, animate, walkOnJump),
 //       AR.pageHooks (callbacks (i, old, animate) run at the end of goTo), AR.next(), AR.prev(), AR.nextScene(), AR.prevScene().
 window.AR = window.AR || {};
 (() => {
@@ -11,7 +11,8 @@ window.AR = window.AR || {};
   const runHooks = (i, old, animate) => AR.pageHooks.forEach((fn) => fn(i, old, animate));
   const reader = AR.reader = { pages: [], index: -1 };
 
-  $("barTitle").textContent = "The Wisdom of Father Brown";
+  AR.bookTitle = "The Wisdom of Father Brown";  // book title; AR.story.title is the chapter
+  $("barTitle").textContent = AR.bookTitle;
   $("barSub").textContent = "I · " + AR.story.title;
 
   // Teaser for the hook page of scene ep: the start of scene ep + 1, cut at a sentence end.

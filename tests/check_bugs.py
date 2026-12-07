@@ -22,24 +22,28 @@ def run(browser):
     problems = []
     page, lib = open_reader(browser, 390, 844, problems)
     bar = page.inner_text("#barTitle")
-    if lib != TITLE or bar != TITLE:
-        problems.append(f"B-003: library {lib!r} / reader {bar!r}, want {TITLE!r}")
+    prep = page.text_content("#prepTitle")
+    if lib != TITLE or bar != TITLE or prep != TITLE:
+        problems.append(f"B-003: library {lib!r} / reader {bar!r} / prepare {prep!r}, want {TITLE!r}")
 
     for ep in range(page.evaluate("AR.scenes.length") - 1):
         t = page.evaluate(f"AR.teaserFor({ep})")
         ok_end = re.search(r"[.!?][’”)]*$", t) or (t.endswith(" …") and len(re.sub(r"\W", "", t.split()[-2])) >= 3)
         if len(t.split()) > 31 or not ok_end:
             problems.append(f"B-004: teaser {ep}: {t!r}")
-    for _ in range(40):
-        if page.query_selector('[data-act="next-scene"]'):
-            break
-        page.keyboard.press("ArrowRight")
-        page.wait_for_timeout(300)
-    page.wait_for_selector(".teaser", timeout=5000)
-    if page.inner_text(".teaser") != page.evaluate("AR.teaserFor(0)"):
-        problems.append("B-004: hook page teaser differs from AR.teaserFor(0)")
+    hooks = page.evaluate("AR.reader.pages.map((pg, i) => pg.type === 'hook' ? i : -1).filter((i) => i >= 0)")
+    for i in hooks:
+        page.evaluate(f"AR.goTo({i}, false)")
+        page.wait_for_selector('[data-act="next-scene"]', timeout=5000)
+        ep = page.evaluate(f"AR.reader.pages[{i}].ep")
+        if page.inner_text(".teaser") != page.evaluate(f"AR.teaserFor({ep})"):
+            problems.append(f"B-004: hook page {i} teaser differs from AR.teaserFor({ep})")
+        tb = page.evaluate("document.querySelector('.teaser').getBoundingClientRect().bottom")
+        bt = page.evaluate("document.querySelector('[data-act=next-scene]').getBoundingClientRect().top")
+        if tb > bt:
+            problems.append(f"B-004: hook page {i} teaser bottom {tb} overlaps button top {bt}")
 
-    page.keyboard.press("ArrowLeft")
+    page.evaluate(f"AR.goTo({hooks[0]} - 1, false)")
     page.wait_for_timeout(400)
     page.click("#fontBtn")
     menu_top = page.evaluate("document.getElementById('fontMenu').getBoundingClientRect().top")

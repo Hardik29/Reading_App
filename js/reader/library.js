@@ -17,7 +17,7 @@ window.AR = window.AR || {};
   document.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => showView(b.dataset.go)));
 
   // ================= LIBRARY =================
-  $("cardTitle").textContent = "The Wisdom of Father Brown";  // book title; story.title is the chapter
+  $("cardTitle").textContent = AR.bookTitle;
   $("readBtn").addEventListener("click", () => showView("read"));
   $("detailsBtn").addEventListener("click", () => showView("prepare"));
 
@@ -44,7 +44,8 @@ window.AR = window.AR || {};
 
   // ================= PREPARING =================
   // These steps describe what was really prepared for this book (see tools/build_story.py).
-  $("prepTitle").textContent = story.title;
+  $("prepTitle").textContent = AR.bookTitle;
+  document.querySelector("#prepTitle + .muted").textContent = story.title;
   function renderPrepare() {
     const scenes = new Set(story.timeline.map((t) => t.scene)).size;
     const steps = [
