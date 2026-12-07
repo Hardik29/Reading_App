@@ -27,7 +27,8 @@ window.AR = window.AR || {};
     let walkFrom = 0, walkTo = 0, walkStart = 0, walkDone = null;
     let panFrom = 0, panTo = 0, walkMs = 0;   // the backdrop pan walks along; walkMs is fixed when the walk starts
     let curRun = -1;      // which run of pages with one scene we are in (see AR.panFor); the pan restarts at 0 in a new one
-    let nextFadePan = 0, fadePan = 0, fadeMs = 0;   // the old scene's plate keeps its own pan while it fades out
+    let fadePan = 0, fadeMs = 0;   // the old scene's plate keeps its own pan while it fades out
+    let heldPan = null;   // while the new scene is still being painted, the old plate stays at this pan
     let walkEntry = null; // the walkLog entry of the walk now running
     const walkLog = [];   // for tests: { to, start, end, cut } of the last 50 walks (times from performance.now())
     let scene = "seafront", fadeFrom = null, fadeStart = 0;
@@ -91,7 +92,9 @@ window.AR = window.AR || {};
     // the scene on screen, and the one we are waiting to fade to
     let pending = null;
     function showScene(id) {
-      fadeFrom = plates[scene] ? scene : null; fadeStart = p.millis(); fadePan = nextFadePan; fadeMs = AR.TURN_MS * slow; scene = id;
+      // the old plate fades at the pan it had: view.pan still holds it, unless the walk already moved on (heldPan)
+      fadePan = heldPan === null ? view.pan : heldPan; heldPan = null;
+      fadeFrom = plates[scene] ? scene : null; fadeStart = p.millis(); fadeMs = AR.TURN_MS * slow; scene = id;
       if (id === "release") AR.particles.clear();
       surprise = null;   // F6: a surprise never carries over into the next scene
       wake();
@@ -184,7 +187,7 @@ window.AR = window.AR || {};
         drawPlate(cur, 255 * k, view.pan);
         if (k >= 1) fadeFrom = null;
       } else {
-        drawPlate(cur, 255, view.pan);
+        drawPlate(cur, 255, heldPan === null ? view.pan : heldPan);
       }
 
       p.scale(view.scale);
@@ -213,6 +216,14 @@ window.AR = window.AR || {};
       d && d();
     }
 
+    // Entering another run of pages (another scene). If its plate is not painted yet, the old plate
+    // stays on screen at its own pan until the fade (heldPan). The new pan is set at once.
+    function newRun(target) {
+      if (pending && heldPan === null) heldPan = view.pan;
+      view.pan = target.pan;
+      curRun = target.run;
+    }
+
     // ---------- public controls ----------
     window.Stage = {
       // Walk to page toIndex. A walk still running is cut short (its done() runs now) and the new one starts from where he is.
@@ -220,7 +231,7 @@ window.AR = window.AR || {};
         if (reduceMotion) { window.Stage.standAt(toIndex); done && done(); return; }
         if (walkT >= 0) endWalk(true);
         const target = AR.panFor(toIndex);
-        if (target.run !== curRun) { nextFadePan = view.pan; view.pan = 0; curRun = target.run; }   // a new scene: its backdrop starts at 0
+        if (target.run !== curRun) newRun(target);   // a new scene: its backdrop appears in place, no slide
         panFrom = view.pan; panTo = target.pan; walkMs = AR.TURN_MS * slow;
         window.Stage.walkCount++;
         walkFrom = view.offset; walkTo = toIndex * STEP;
@@ -235,18 +246,22 @@ window.AR = window.AR || {};
       standAt(pageIndex) {
         if (walkT >= 0) { walkT = -1; endWalk(true); }
         const target = AR.panFor(pageIndex);
-        if (target.run !== curRun) { nextFadePan = view.pan; curRun = target.run; }
+        if (target.run !== curRun) newRun(target);
         view.offset = pageIndex * STEP; view.pan = target.pan; facing = 1; wake();
       },
       slow() { return slow; },
-      state() { return { offset: view.offset, pan: view.pan, walking: walkT >= 0, slow }; },
+      // platePan: the pan of the plate on screen; fadePan: the pan of the old plate while it fades (null when none)
+      state() {
+        return { offset: view.offset, pan: view.pan, walking: walkT >= 0, slow,
+          platePan: heldPan === null ? view.pan : heldPan, fadePan: fadeFrom ? fadePan : null };
+      },
       walkCount: 0,   // for tests: how many walks were started (walkLog keeps only the last 50)
       walkLog,
       // Never paints on the spot: the old picture stays until the new plate is ready, then fades.
       setScene(id) {
         pending = id === scene ? null : id;
-        if (id === scene) return;
-        if (!ready) { scene = id; return; }
+        if (id === scene) { heldPan = null; return; }
+        if (!ready) { pending = null; scene = id; return; }
         if (plates[id]) { showScene(id); return; }
         window.Stage.prepare(id, () => { if (pending === id) { pending = null; showScene(id); } });
       },

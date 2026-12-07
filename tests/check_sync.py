@@ -202,6 +202,32 @@ def run(browser):
     slow = [t for t in page.evaluate("__long") if t > 300]
     if slow:
         problems.append(f"page turns blocked the page: {slow} ms")
+
+    # into a new scene: the old plate keeps its pan while it fades, whether the new plate is painted (fade at once)
+    # or not yet (the old plate waits on screen, then fades). Runs after the long-task check: repainting is slow.
+    ends = page.evaluate("""AR.reader.pages.map((_, i) => i).filter((i) => i + 1 < AR.reader.pages.length
+      && AR.panFor(i).pan > 0 && AR.panFor(i + 1).run !== AR.panFor(i).run)""")
+    for i, painted in ((ends[0], True), (ends[1], False)):
+        page.evaluate(f"AR.goTo({i}, false)")
+        page.wait_for_timeout(300)
+        old_pan = page.evaluate("Stage.state().pan")
+        if not painted:
+            page.evaluate(f"Stage.forget(AR.reader.pages[{i + 1}].scene.scene)")
+        page.evaluate("""window.__fade = []; window.__held = [];
+          (function look() {
+            const s = Stage.state();
+            if (s.fadePan !== null) __fade.push(s.fadePan); else __held.push(s.platePan);
+            if (__fade.length < 10) requestAnimationFrame(look);
+          })();""")
+        page.keyboard.press("ArrowRight")
+        page.wait_for_function("__fade.length >= 10", timeout=30000, polling=200)
+        fade, held = page.evaluate("[__fade, __held]")
+        bad = sorted({-1 if x is None else round(x, 2) for x in fade + held if x is None or abs(x - old_pan) > 0.01})
+        print(f"[sync] fade into a new scene from page {i} (new plate painted: {painted}): old pan {old_pan:.1f}, "
+              f"{len(held)} frames before the fade, fade pans {sorted({-1 if x is None else round(x, 2) for x in fade})}")
+        if bad:
+            problems.append(f"old plate moved during the scene change from page {i} (painted {painted}): "
+                            f"pans {bad} (-1 = not reported), want {old_pan:.2f}")
     page.context.close()
 
     # reduced motion: no flip, no walk, arrive at once
