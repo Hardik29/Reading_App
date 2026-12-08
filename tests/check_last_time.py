@@ -98,7 +98,8 @@ def run(browser):
         try:
             page.wait_for_selector("#lastTime", state="visible", timeout=3000)
             texts.append(page.inner_text("#lastTime").strip())
-            page.wait_for_selector("#lastTime", state="hidden", timeout=6500)  # self-hides after 5 s
+            # self-hides after 5 s, then fades (0.5 s, or 1.2 s in bedtime, which is on at night)
+            page.wait_for_selector("#lastTime", state="hidden", timeout=9000)
         except Exception:  # noqa: BLE001
             problems.append(f"return {n}: strip did not show and then hide by itself")
     if len(texts) == 2 and (texts[0] != texts[1] or not texts[0]):

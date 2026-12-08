@@ -308,6 +308,8 @@ def open_pan(browser, problems):
 
     page.evaluate("AR.goTo(3, false)")
     idle(page)
+    # the scene must be painted already, so the jump takes the painted path (no wait on screen)
+    page.wait_for_function(f"Stage.isPainted([AR.reader.pages[{i}].scene.scene])", timeout=120000, polling=500)
     page.evaluate(f"AR.goTo({i}, false)")
     look("jump into")
     page.context.close()
