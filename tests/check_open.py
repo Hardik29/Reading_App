@@ -81,6 +81,7 @@ def run_waiting(browser):
     for name, reduced in (("walking", "no-preference"), ("reduced motion", "reduce")):
         ctx = browser.new_context(viewport={"width": 390, "height": 844}, reduced_motion=reduced)
         page = ctx.new_page()
+        watch(page, problems)
         page.goto(PAGE)
         if not hero_drawn(page, 390, 844):
             problems.append(f"waiting screen ({name}): no Father Brown drawn on the stage strip")
