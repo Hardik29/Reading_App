@@ -83,6 +83,33 @@ def run(browser):
         problems.append("page did not turn with the strip showing")
     page.close()
 
+    # come back twice (tab hidden, 9 hours pass, tab shown): the strip behaves the same both times;
+    # coming back while on the library screen shows nothing
+    page = open_reader(browser, {"started": True, "word": 2000}, problems)
+    page.evaluate("""(() => { window.__vis = 'visible'; window.__shift = 0; const real = Date.now;
+      Date.now = () => real() + window.__shift;
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => window.__vis });
+      window.__away = () => { __vis = 'hidden'; document.dispatchEvent(new Event('visibilitychange'));
+        __shift += 9 * 3600 * 1000; __vis = 'visible'; document.dispatchEvent(new Event('visibilitychange')); };
+    })()""")
+    texts = []
+    for n in (1, 2):
+        page.evaluate("__away()")
+        try:
+            page.wait_for_selector("#lastTime", state="visible", timeout=3000)
+            texts.append(page.inner_text("#lastTime").strip())
+            page.wait_for_selector("#lastTime", state="hidden", timeout=6500)  # self-hides after 5 s
+        except Exception:  # noqa: BLE001
+            problems.append(f"return {n}: strip did not show and then hide by itself")
+    if len(texts) == 2 and (texts[0] != texts[1] or not texts[0]):
+        problems.append(f"return twice: strip text differs {texts}")
+    page.evaluate("AR.showView('library')")
+    page.evaluate("__away()")
+    page.wait_for_timeout(500)
+    if page.evaluate("AR.lastTime.isShown()"):
+        problems.append("strip shown on return while on the library screen")
+    page.close()
+
     for name, s in [("1 hour", {**seed, "lastSeen": ago(1)}),
                     ("no lastSeen", {"started": True, "word": 2000}),
                     ("word 0", {**seed, "word": 0})]:

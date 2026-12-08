@@ -69,7 +69,7 @@ window.AR = window.AR || {};
 
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") { stamp(); return; }
-    if (AR.reader.index >= 0 && !shown && wasAway()) show();
+    if (document.body.dataset.view === "read" && AR.reader.index >= 0 && !shown && wasAway()) show();   // only in the reader
   });
 
   AR.lastTime = { AWAY_MS, lastSentences, show, hide, isShown: () => shown };
