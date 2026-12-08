@@ -203,31 +203,9 @@ def run(browser):
     if slow:
         problems.append(f"page turns blocked the page: {slow} ms")
 
-    # into a new scene: the old plate keeps its pan while it fades, whether the new plate is painted (fade at once)
-    # or not yet (the old plate waits on screen, then fades). Runs after the long-task check: repainting is slow.
-    ends = page.evaluate("""AR.reader.pages.map((_, i) => i).filter((i) => i + 1 < AR.reader.pages.length
-      && AR.panFor(i).pan > 0 && AR.panFor(i + 1).run !== AR.panFor(i).run)""")
-    for i, painted in ((ends[0], True), (ends[1], False)):
-        page.evaluate(f"AR.goTo({i}, false)")
-        page.wait_for_timeout(300)
-        old_pan = page.evaluate("Stage.state().pan")
-        if not painted:
-            page.evaluate(f"Stage.forget(AR.reader.pages[{i + 1}].scene.scene)")
-        page.evaluate("""window.__fade = []; window.__held = [];
-          (function look() {
-            const s = Stage.state();
-            if (s.fadePan !== null) __fade.push(s.fadePan); else __held.push(s.platePan);
-            if (__fade.length < 10) requestAnimationFrame(look);
-          })();""")
-        page.keyboard.press("ArrowRight")
-        page.wait_for_function("__fade.length >= 10", timeout=30000, polling=200)
-        fade, held = page.evaluate("[__fade, __held]")
-        bad = sorted({-1 if x is None else round(x, 2) for x in fade + held if x is None or abs(x - old_pan) > 0.01})
-        print(f"[sync] fade into a new scene from page {i} (new plate painted: {painted}): old pan {old_pan:.1f}, "
-              f"{len(held)} frames before the fade, fade pans {sorted({-1 if x is None else round(x, 2) for x in fade})}")
-        if bad:
-            problems.append(f"old plate moved during the scene change from page {i} (painted {painted}): "
-                            f"pans {bad} (-1 = not reported), want {old_pan:.2f}")
+    # into a new scene: the old plate keeps its pan while it fades, and after the fade the new plate pans again
+    # (see fade_pan). Runs after the long-task check: repainting is slow.
+    fade_pan(page, problems)
     page.context.close()
 
     # reduced motion: no flip, no walk, arrive at once
@@ -241,4 +219,107 @@ def run(browser):
     if abs(r[1]["pan"] - want) > 0.01:
         problems.append(f"reduced motion: pan {r[1]['pan']}, want {want}")
     page.context.close()
+
+    open_pan(browser, problems)
     return [f"[sync] {p}" for p in problems]
+
+
+def idle(page):
+    """Wait until nothing moves: no walk and no fade."""
+    page.wait_for_function("!Stage.state().walking && Stage.state().fadePan === null", timeout=60000, polling=100)
+    page.wait_for_timeout(200)
+
+
+def same(a, b):
+    return a is not None and b is not None and abs(a - b) <= 0.01
+
+
+def fade_pan(page, problems):
+    """Turn from the last page of a run into a new scene, with the new plate painted (fade at once) and not yet
+    painted (the old plate waits on screen, then fades). Frames are recorded from before the turn until the fade ends.
+    Before and during the fade the old plate stays at its own pan; after it, the new plate is at the page's pan, and
+    it moves again on the next turn inside the new scene."""
+    ends = page.evaluate("""AR.reader.pages.map((_, i) => i).filter((i) => i + 2 < AR.reader.pages.length
+      && AR.panFor(i).pan > 0 && AR.panFor(i + 1).run !== AR.panFor(i).run && AR.panFor(i + 2).run === AR.panFor(i + 1).run)""")
+    for i, painted in ((ends[0], True), (ends[1], False)):
+        page.evaluate(f"AR.goTo({i}, false)")
+        idle(page)
+        old_pan = page.evaluate("Stage.state().pan")
+        if not painted:
+            page.evaluate(f"Stage.forget(AR.reader.pages[{i + 1}].scene.scene)")
+        page.evaluate("""window.__frames = []; window.__fadeDone = false;
+          (function look() {
+            const s = Stage.state();
+            __frames.push([s.fadePan, s.platePan, s.pan]);
+            const seen = __frames.some((f) => f[0] !== null);
+            if (seen && s.fadePan === null) { __fadeDone = true; return; }
+            requestAnimationFrame(look);
+          })();""")
+        page.keyboard.press("ArrowRight")
+        page.wait_for_function("__fadeDone", timeout=90000, polling=200)
+        frames = page.evaluate("__frames")
+        first = next(k for k, f in enumerate(frames) if f[0] is not None)
+        last = max(k for k, f in enumerate(frames) if f[0] is not None)
+        before, during, after = frames[:first], frames[first:last + 1], frames[last + 1:]
+        print(f"[sync] fade into a new scene from page {i} (new plate painted: {painted}): old pan {old_pan:.1f}, "
+              f"{len(before)} frames before, {len(during)} during, after {after}")
+        bad = sorted({round(f[1], 2) for f in before if not same(f[1], old_pan)})
+        if bad:
+            problems.append(f"old plate moved before the fade from page {i} (painted {painted}): pans {bad}, want {old_pan:.2f}")
+        bad = sorted({round(f[0], 2) for f in during if not same(f[0], old_pan)})
+        if bad:
+            problems.append(f"old plate moved during the fade from page {i} (painted {painted}): pans {bad}, want {old_pan:.2f}")
+        if not after or not same(after[-1][1], after[-1][2]):
+            problems.append(f"after the fade from page {i} (painted {painted}) the plate is at {after[-1:]}, want platePan === pan")
+        idle(page)
+        s, want = page.evaluate("[Stage.state(), AR.panFor(AR.reader.index).pan]")
+        if not same(s["platePan"], want) or not same(s["pan"], want):
+            problems.append(f"after the fade from page {i} (painted {painted}): platePan {s['platePan']}, pan {s['pan']}, want {want}")
+        page.keyboard.press("ArrowRight")
+        idle(page)
+        t, want2 = page.evaluate("[Stage.state(), AR.panFor(AR.reader.index).pan]")
+        if not same(t["platePan"], want2) or not same(t["pan"], want2) or same(t["platePan"], s["platePan"]):
+            problems.append(f"next turn in the new scene (from page {i + 1}, painted {painted}): platePan {s['platePan']} -> "
+                            f"{t['platePan']}, pan {t['pan']}, want {want2} (moved)")
+
+
+def open_pan(browser, problems):
+    """Open the book (and jump) straight into the middle of a painted scene that is not the seafront: the plate
+    is at that page's pan, not 0, and moves on the next turn."""
+    page = open_reader(browser, problems)
+    i, word = page.evaluate("""(() => { const P = AR.reader.pages;
+      const i = P.findIndex((pg, k) => k + 1 < P.length && pg.type === 'text' && pg.scene.scene !== 'seafront'
+        && AR.panFor(k).pan > 0 && AR.panFor(k + 1).run === AR.panFor(k).run && P[k + 1].type === 'text');
+      return [i, P[i].word]; })()""")
+
+    def look(how):
+        idle(page)
+        s, k, want, scene = page.evaluate("[Stage.state(), AR.reader.index, AR.panFor(AR.reader.index).pan, Stage.current()]")
+        print(f"[sync] {how} page {k} ({scene}): platePan {s['platePan']}, pan {s['pan']}, want {want}")
+        if scene == "seafront" or want <= 0:
+            problems.append(f"{how}: landed on page {k} ({scene}, pan {want}), want a mid-scene page off the seafront")
+        if not same(s["platePan"], want) or not same(s["pan"], want):
+            problems.append(f"{how} page {k}: platePan {s['platePan']}, pan {s['pan']}, want {want}")
+        page.keyboard.press("ArrowRight")
+        idle(page)
+        t, want2 = page.evaluate("[Stage.state(), AR.panFor(AR.reader.index).pan]")
+        if not same(t["platePan"], want2) or same(t["platePan"], s["platePan"]):
+            problems.append(f"{how}: next turn platePan {s['platePan']} -> {t['platePan']}, want {want2} (moved)")
+
+    page.evaluate("AR.goTo(3, false)")
+    idle(page)
+    page.evaluate(f"AR.goTo({i}, false)")
+    look("jump into")
+    page.context.close()
+
+    ctx = browser.new_context(viewport={"width": 390, "height": 844})
+    page = ctx.new_page()
+    watch(page, problems)
+    page.add_init_script("localStorage.setItem('ambient-reading', JSON.stringify({started: true, word: %d}))" % word)
+    page.goto(PAGE)
+    page.click("#readBtn")
+    page.wait_for_function("AR.reader.index >= 0", timeout=90000)
+    page.wait_for_timeout(500)
+    set_bedtime(page, False)
+    look("open at")
+    ctx.close()

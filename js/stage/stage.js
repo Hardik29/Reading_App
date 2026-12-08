@@ -92,6 +92,7 @@ window.AR = window.AR || {};
     // the scene on screen, and the one we are waiting to fade to
     let pending = null;
     function showScene(id) {
+      pending = null;   // nothing to wait for now: newRun must not hold the new plate at the old pan
       // the old plate fades at the pan it had: view.pan still holds it, unless the walk already moved on (heldPan)
       fadePan = heldPan === null ? view.pan : heldPan; heldPan = null;
       fadeFrom = plates[scene] ? scene : null; fadeStart = p.millis(); fadeMs = AR.TURN_MS * slow; scene = id;
@@ -135,6 +136,9 @@ window.AR = window.AR || {};
     }
 
     // The painted backdrop (1.5 worlds wide) slides left by pan world units, so it shows a different part of the picture.
+    // The pan of the plate on screen: the old pan while its scene waits to be painted (heldPan), else view.pan.
+    const shownPan = () => heldPan === null ? view.pan : heldPan;
+
     function drawPlate(g, alpha, pan) {
       p.tint(255, alpha);
       p.image(g, -pan * view.scale, 0, g.width, p.height);
@@ -184,10 +188,10 @@ window.AR = window.AR || {};
       if (fadeFrom && plates[fadeFrom]) {
         const k = Math.min(1, (now - fadeStart) / fadeMs);
         drawPlate(plates[fadeFrom], 255, fadePan);
-        drawPlate(cur, 255 * k, view.pan);
+        drawPlate(cur, 255 * k, shownPan());
         if (k >= 1) fadeFrom = null;
       } else {
-        drawPlate(cur, 255, heldPan === null ? view.pan : heldPan);
+        drawPlate(cur, 255, shownPan());
       }
 
       p.scale(view.scale);
@@ -253,7 +257,7 @@ window.AR = window.AR || {};
       // platePan: the pan of the plate on screen; fadePan: the pan of the old plate while it fades (null when none)
       state() {
         return { offset: view.offset, pan: view.pan, walking: walkT >= 0, slow,
-          platePan: heldPan === null ? view.pan : heldPan, fadePan: fadeFrom ? fadePan : null };
+          platePan: shownPan(), fadePan: fadeFrom ? fadePan : null };
       },
       walkCount: 0,   // for tests: how many walks were started (walkLog keeps only the last 50)
       walkLog,
