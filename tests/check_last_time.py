@@ -90,21 +90,27 @@ def run(browser):
         problems.append("strip came back after resize")
     page.close()
 
-    page = open_reader(browser, seed, problems, (1280, 800))
-    page.wait_for_selector("#lastTime", state="visible", timeout=5000)
-    lines_on, strip = page.evaluate(LINES_JS), page.evaluate(STRIP_JS)
-    if not strip:
-        problems.append("laptop: strip has no label or sentences")
-    for a in strip:
-        for b in lines_on:
-            if a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]:
-                problems.append(f"laptop: strip {a} overlaps a text line {b}")
-                break
-    page.evaluate("AR.lastTime.hide()")
-    page.wait_for_selector("#lastTime", state="hidden", timeout=3000)
-    if page.evaluate(LINES_JS) != lines_on:
-        problems.append("laptop: text lines moved when the strip hid")
-    page.close()
+    # laptop, and the largest text size in the Aa menu (26 px) on phone and laptop
+    for name, size, font in [("laptop", (1280, 800), 0), ("phone 26px", (390, 844), 26), ("laptop 26px", (1280, 800), 26)]:
+        page = open_reader(browser, {**seed, "fontSize": font}, problems, size)
+        page.wait_for_selector("#lastTime", state="visible", timeout=5000)
+        lines_on, strip = page.evaluate(LINES_JS), page.evaluate(STRIP_JS)
+        if not strip:
+            problems.append(f"{name}: strip has no label or sentences")
+        for a in strip:
+            for b in lines_on:
+                if a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]:
+                    problems.append(f"{name}: strip {a} overlaps a text line {b}")
+                    break
+        box = page.evaluate("(() => { const r = document.getElementById('lastTime').getBoundingClientRect(); return [r.top, r.bottom]; })()")
+        pg = page.evaluate("(() => { const r = document.getElementById('pageBox').getBoundingClientRect(); return [r.top, r.bottom]; })()")
+        if box[1] > pg[1] + 1:
+            problems.append(f"{name}: strip runs below the page area (cut off): {box} vs {pg}")
+        page.evaluate("AR.lastTime.hide()")
+        page.wait_for_selector("#lastTime", state="hidden", timeout=3000)
+        if page.evaluate(LINES_JS) != lines_on:
+            problems.append(f"{name}: text lines moved when the strip hid")
+        page.close()
 
     page = open_reader(browser, seed, problems)
     page.wait_for_selector("#lastTime", state="visible", timeout=5000)
