@@ -1,7 +1,7 @@
 // F6 small surprises: now and then a short painted moment on the stage (a flock, a fox, a lamp flicker, a star).
-// About half the scenes get one (a quarter at bedtime), never in two scenes in a row, at most one per scene.
+// One every 6 to 8 text pages (10 to 12 at bedtime), the kind comes from the scene mood.
 // Uses: AR.paletteFor, AR.pageHooks, AR.reader.pages, AR.root.dataset.bedtime, window.Stage.surprise.
-// Adds: AR.surprises = { MOOD, plan(pages, rand, chance, used), replan(chance), shown }.
+// Adds: AR.surprises = { GAP, MOOD, plan(pages, rand, gap), replan(), shown }.
 window.AR = window.AR || {};
 (() => {
   // Which surprise fits which scene mood. "memory" (fog and remembering) gets none.
@@ -10,48 +10,40 @@ window.AR = window.AR || {};
   // Can this scene's palette show this kind? The lamp needs a visible lamp (room has none).
   const canShow = (kind, scene) => !!kind && (kind !== "lamp" || AR.paletteFor(scene).lampOp > 0.05);
 
-  // { pageIndex: kind }. Per scene (ep): with chance `chance`, one text page from the middle of the scene
-  // (not the first or last text page). A scene right after one with a surprise gets none.
-  // `used` = scenes that already had one this load: they count as "had one" and get no new one.
-  function plan(pages, rand, chance, used = new Set()) {
-    const byEp = new Map();
-    pages.forEach((pg, i) => {
-      if (pg.type !== "text") return;
-      if (!byEp.has(pg.ep)) byEp.set(pg.ep, []);
-      byEp.get(pg.ep).push(i);
-    });
+  // Owner rule (T-016): a surprise every gap[0]..gap[1] text pages, the kind comes from the scene mood.
+  // { pageIndex: kind }. Count text pages in order; the first surprise comes gap[0]..gap[1] text pages in, each
+  // next one gap[0]..gap[1] after the last. A page that cannot show one (no lamp, memory scene) slides to the
+  // next text page that can; the next slot is counted from there. Hook pages never get one.
+  function plan(pages, rand, gap) {
+    const text = [];
+    pages.forEach((pg, i) => { if (pg.type === "text") text.push(i); });
+    const kindAt = (n) => { const sc = pages[text[n - 1]].scene.scene; const k = MOOD[sc]; return canShow(k, sc) ? k : null; };
     const out = {};
-    let prevHad = false;
-    for (const ep of [...byEp.keys()].sort((a, b) => a - b)) {
-      let had = used.has(ep);
-      const idx = byEp.get(ep);
-      if (!had && !prevHad && idx.length >= 3 && rand() < chance) {
-        const middle = idx.slice(1, -1);
-        const k = middle[Math.floor(rand() * middle.length)];
-        const kind = MOOD[pages[k].scene.scene];
-        if (canShow(kind, pages[k].scene.scene)) { out[k] = kind; had = true; }   // a scene that cannot show one does not count
-      }
-      prevHad = had;
+    let prev = 0;
+    while (true) {
+      let n = prev + gap[0] + Math.floor(rand() * (gap[1] - gap[0] + 1));
+      while (n <= text.length && !kindAt(n)) n++;
+      if (n > text.length) break;
+      out[text[n - 1]] = kindAt(n);
+      prev = n;
     }
     return out;
   }
 
+  const GAP = { day: [6, 8], bed: [10, 12] };
   let current = {};
-  const usedEps = new Set();
   const shown = [];
 
-  function replan(chance) {
-    const c = chance === undefined ? (AR.root.dataset.bedtime === "on" ? 0.25 : 0.5) : chance;
-    current = plan(AR.reader.pages, Math.random, c, usedEps);
+  function replan() {
+    current = plan(AR.reader.pages, Math.random, AR.root.dataset.bedtime === "on" ? GAP.bed : GAP.day);
   }
 
   AR.pageHooks.push((i, old, animate) => {
     if (old === -1) replan();
     if (!animate || i !== old + 1 || !current[i]) return;
-    const ep = AR.reader.pages[i].ep;
-    if (usedEps.has(ep)) return;
-    if (window.Stage.surprise(current[i])) { shown.push({ page: i, ep, kind: current[i] }); usedEps.add(ep); }
+    if (shown.some((s) => s.page === i)) return;
+    if (window.Stage.surprise(current[i])) shown.push({ page: i, ep: AR.reader.pages[i].ep, kind: current[i] });
   });
 
-  AR.surprises = { MOOD, plan, replan, shown };
+  AR.surprises = { GAP, MOOD, plan, replan, shown };
 })();
