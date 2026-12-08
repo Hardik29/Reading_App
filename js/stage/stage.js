@@ -29,6 +29,7 @@ window.AR = window.AR || {};
     let curRun = -1;      // which run of pages with one scene we are in (see AR.panFor); the pan restarts at 0 in a new one
     let fadePan = 0, fadeMs = 0;   // the old scene's plate keeps its own pan while it fades out
     let heldPan = null;   // while the new scene is still being painted, the old plate stays at this pan
+    let drawn = { scene: null, pan: null };  // for tests: the plate drawn on top in the last frame, and its pan
     let walkEntry = null; // the walkLog entry of the walk now running
     const walkLog = [];   // for tests: { to, start, end, cut } of the last 50 walks (times from performance.now())
     let scene = "seafront", fadeFrom = null, fadeStart = 0;
@@ -79,10 +80,21 @@ window.AR = window.AR || {};
       }, waiting ? 4 : (callbacks[queue[0]] ? 20 : 250));   // short gap when someone waits for this scene
     }
 
+    // All plates share one canvas (see AR.plateSteps), so only the first scene in the queue may be
+    // half painted. A scene pushed back from the front starts again from its first step later.
+    function restart(id) {
+      const job = jobs[id];
+      if (!job || !job.next) return;
+      job.plate.abort();
+      job.plate = AR.plateSteps(p, id, view);
+      job.next = 0;
+    }
+
     function addToQueue(id, front) {
       if (plates[id]) return;
       const i = queue.indexOf(id);
       if (front) {
+        if (i !== 0 && queue.length) restart(queue[0]);
         if (i > 0) queue.splice(i, 1);
         if (i !== 0) queue.unshift(id);
       } else if (i < 0) queue.push(id);
@@ -188,10 +200,12 @@ window.AR = window.AR || {};
       if (fadeFrom && plates[fadeFrom]) {
         const k = Math.min(1, (now - fadeStart) / fadeMs);
         drawPlate(plates[fadeFrom], 255, fadePan);
-        drawPlate(cur, 255 * k, shownPan());
+        drawn = { scene, pan: shownPan() };
+        drawPlate(cur, 255 * k, drawn.pan);
         if (k >= 1) fadeFrom = null;
       } else {
-        drawPlate(cur, 255, shownPan());
+        drawn = { scene, pan: shownPan() };
+        drawPlate(cur, 255, drawn.pan);
       }
 
       p.scale(view.scale);
@@ -254,10 +268,11 @@ window.AR = window.AR || {};
         view.offset = pageIndex * STEP; view.pan = target.pan; facing = 1; wake();
       },
       slow() { return slow; },
-      // platePan: the pan of the plate on screen; fadePan: the pan of the old plate while it fades (null when none)
+      // platePan: the pan of the plate on screen; fadePan: the pan of the old plate while it fades (null when none);
+      // drawn: the plate really drawn on top in the last frame, { scene, pan }
       state() {
         return { offset: view.offset, pan: view.pan, walking: walkT >= 0, slow,
-          platePan: shownPan(), fadePan: fadeFrom ? fadePan : null };
+          platePan: shownPan(), fadePan: fadeFrom ? fadePan : null, drawn };
       },
       walkCount: 0,   // for tests: how many walks were started (walkLog keeps only the last 50)
       walkLog,
@@ -297,7 +312,7 @@ window.AR = window.AR || {};
       },
       isPainted(ids) { return ids.every((id) => plates[id]); },
       setAmbient(on) { ambientOn = on; if (!on) { AR.particles.clear(); surprise = null; } wake(); },
-      // F6: start one small surprise (fox, lamp, flock, star). false if it would not show: ambient off, reduced motion, busy, or no lamp here.
+      // F6: start one small surprise (fox, lamp, flock, star, moth, wisp). false if it would not show: ambient off, reduced motion, busy, or no lamp here.
       surprise(kind) {
         if (!ready || !ambientOn || reduceMotion || waiting || surprise || !AR.surpriseArt.LIFE[kind]) return false;
         if (kind === "lamp" && AR.paletteFor(pending || scene).lampOp <= 0.05) return false;

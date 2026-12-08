@@ -1,7 +1,8 @@
 // Paints one scene's still backdrop (sky, sun, clouds, hills, sea, houses, ground) into an image.
 // Uses: AR.WORLD, AR.paint, AR.paletteFor, the global `brush`.
-// Adds: AR.plateSteps(p, sceneId, view) -> { steps, finish, abort }, AR.paintPlate(p, sceneId, view) -> p5.Image.
+// Adds: AR.plateSteps(p, sceneId, view) -> { steps, idle, finish, abort }, AR.paintPlate(p, sceneId, view) -> p5.Image.
 //       view = { scale, top, offset }. Painting in steps lets the stage paint between frames.
+//       All plates are painted on ONE shared WEBGL canvas, so paint one plate at a time (finish or abort it first).
 window.AR = window.AR || {};
 (() => {
   const { PW, GROUND, BOTTOM, EDGE } = AR.WORLD;   // PW: the plate is 1.5 worlds wide (the backdrop pans inside it)
@@ -20,6 +21,21 @@ window.AR = window.AR || {};
 
   const SKY_PARTS = 4;   // the sky is painted in parts so no single step runs long
 
+  // One WEBGL canvas for every plate, made again only when the size changes. A new WEBGL canvas
+  // has to build all of p5.brush's shaders again: in software GL that is about 1.5 s of GPU work
+  // that holds up the page (B-006), and many short-lived canvases can crash the tab.
+  let shared = null;
+  let fence = null;   // the GPU signals this when it has finished the last step
+  function canvasFor(p) {
+    const w = Math.round(p.width * PW / AR.WORLD.W);
+    if (shared && shared.width === w && shared.height === p.height) return shared;
+    if (shared) shared.remove();
+    shared = p.createGraphics(w, p.height, p.WEBGL);
+    shared.pixelDensity(p.pixelDensity());
+    fence = null;
+    return shared;
+  }
+
   // A plate painted as a list of small steps. Run every step in order, then call finish().
   // Each step loads brush onto the plate and puts it back, so the main canvas can draw in between.
   // p5.brush shares p5's random generator, and every frame of the main canvas reseeds it. So each
@@ -28,7 +44,7 @@ window.AR = window.AR || {};
   AR.plateSteps = function plateSteps(p, id, view) {
     const { scale, top } = view;
     const pal = AR.paletteFor(id);
-    let g = null, fence = null;
+    let g = null;
     const seed = id.length * 97 + 13;
     const steps = [];
 
@@ -36,13 +52,14 @@ window.AR = window.AR || {};
     // waiting, so the stage never blocks the page on a slow GPU. (No fence support: always idle.)
     function markGpu() {
       const gl = g.drawingContext;
+      if (fence) gl.deleteSync(fence);
       if (!gl.fenceSync) return;
       fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
       gl.flush();
     }
     function idle() {
-      if (!fence || !g) return true;
-      const gl = g.drawingContext;
+      if (!fence || !shared) return true;
+      const gl = shared.drawingContext;
       if (gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED) return false;
       gl.deleteSync(fence);
       fence = null;
@@ -63,8 +80,7 @@ window.AR = window.AR || {};
 
     // setup (the plate itself is made in the first step, so brush.load(g) has something to load)
     steps.push(() => {
-      g = p.createGraphics(Math.round(p.width * PW / AR.WORLD.W), p.height, p.WEBGL);
-      g.pixelDensity(p.pixelDensity());
+      g = canvasFor(p);
       brush.load(g);
       g.background(pal.skyBottom);
       g.push();
@@ -164,19 +180,14 @@ window.AR = window.AR || {};
         // Keep a still image, not the WEBGL canvas: p5 copies a canvas to the GPU on every
         // frame it is shown, but an image only once. This keeps page turns smooth.
         const img = g.get();
-        g.remove();
-        g = null;
+        g = null;   // the shared canvas stays for the next plate
         return img;
       },
       abort() {
         if (!g) return;
-        const gl = g.drawingContext;
-        if (fence) gl.deleteSync(fence);
-        fence = null;
         brush.load(g);
         g.pop();
         brush.load();
-        g.remove();
         g = null;
       },
     };
