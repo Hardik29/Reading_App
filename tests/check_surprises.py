@@ -1,4 +1,4 @@
-"""F6 small surprises: rhythm rules, they show while reading, and none with Living Pages off."""
+"""F6 small surprises: rhythm rules, they show while reading, and none with Living Pages off or reduced motion."""
 from check import PAGE, watch
 
 # Owner decision 2026-12-08 (T-016): a surprise every 6-8 text pages (10-12 at bedtime), kind from the scene mood.
@@ -45,8 +45,8 @@ SEEDS = """
 """
 
 
-def open_reader(browser, problems):
-    page = browser.new_page(viewport={"width": 390, "height": 844})
+def open_reader(browser, problems, motion="no-preference"):
+    page = browser.new_page(viewport={"width": 390, "height": 844}, reduced_motion=motion)
     watch(page, problems)
     page.add_init_script("localStorage.setItem('ambient-reading', JSON.stringify({started: true, word: -1}))")
     page.add_init_script("window.__long = []; new PerformanceObserver((l) => l.getEntries().forEach((e) => __long.push(e.duration))).observe({entryTypes: ['longtask']})")
@@ -105,5 +105,15 @@ def run(browser):
     read_through(page)
     if page.evaluate("AR.surprises.shown.length") != before:
         problems.append("surprise shown with Living Pages off")
+    page.close()
+
+    # Reduced motion: no surprise on the first 20 page turns (a day plan puts one by text page 8)
+    page = open_reader(browser, problems, motion="reduce")
+    page.evaluate("AR.goTo(0, false); AR.surprises.replan()")
+    for _ in range(20):
+        page.keyboard.press("ArrowRight")
+        page.wait_for_timeout(300)
+    if page.evaluate("AR.surprises.shown.length"):
+        problems.append("surprise shown with reduced motion")
     page.close()
     return [f"[surprises] {p}" for p in problems]
