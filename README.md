@@ -17,6 +17,7 @@ Open `index.html` in a browser, then press Read. To turn the page, tap the right
 | `data/story.js` | The prepared book: its paragraphs and scene timeline (generated) |
 | `js/core/` | Saved settings, the daily streak and bedtime mode |
 | `js/reader/` | Library and reader: splits the story into 2-4 minute scenes, fits the text into pages, handles page turns, swipe-up to the next scene, bookmarks and the Aa menu |
+| `js/features/` | Small reader features: the "Last time" strip on return, and small surprises (fox, lamp, flock, star) |
 | `js/main.js` | Start-up |
 | `tests/` | `check.py` automated checks to run before each commit; `screens.py` screenshot capture and compare |
 | `js/stage/` | The stage, painted with [p5.brush](https://github.com/acamposuribe/p5.brush): each scene is painted once (watercolour sky, hills, sea, houses, trees), Father Brown is brushed on top and walks on page turns, with birds and leaves |
