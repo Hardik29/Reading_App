@@ -1,31 +1,24 @@
-// F6 small surprises: now and then a short painted moment on the stage (a flock, a fox, a lamp flicker, a star).
+// F6 small surprises: now and then a short painted moment on the stage (a flock, a fox, a lamp flicker, a star, a moth, a mist curl).
 // One every 6 to 8 text pages (10 to 12 at bedtime), the kind comes from the scene mood.
-// Uses: AR.paletteFor, AR.pageHooks, AR.reader.pages, AR.root.dataset.bedtime, window.Stage.surprise.
+// Uses: AR.pageHooks, AR.reader.pages, AR.root.dataset.bedtime, window.Stage.surprise.
 // Adds: AR.surprises = { GAP, MOOD, plan(pages, rand, gap), replan(), shown }.
 window.AR = window.AR || {};
 (() => {
-  // Which surprise fits which scene mood. "memory" (fog and remembering) gets none.
-  const MOOD = { seafront: "flock", wind: "flock", twilight: "fox", room: "lamp", dark: "fox", idea: "star", release: "lamp" };
-
-  // Can this scene's palette show this kind? The lamp needs a visible lamp (room has none).
-  const canShow = (kind, scene) => !!kind && (kind !== "lamp" || AR.paletteFor(scene).lampOp > 0.05);
+  // Which surprise fits which scene mood. Every scene has one (room has no lamp, so a moth; memory gets a mist curl).
+  const MOOD = { seafront: "flock", wind: "flock", twilight: "fox", room: "moth", dark: "fox", idea: "star", release: "lamp", memory: "wisp" };
 
   // Owner rule (T-016): a surprise every gap[0]..gap[1] text pages, the kind comes from the scene mood.
   // { pageIndex: kind }. Count text pages in order; the first surprise comes gap[0]..gap[1] text pages in, each
-  // next one gap[0]..gap[1] after the last. A page that cannot show one (no lamp, memory scene) slides to the
-  // next text page that can; the next slot is counted from there. Hook pages never get one.
+  // next one gap[0]..gap[1] after the last. Hook pages never get one.
   function plan(pages, rand, gap) {
     const text = [];
     pages.forEach((pg, i) => { if (pg.type === "text") text.push(i); });
-    const kindAt = (n) => { const sc = pages[text[n - 1]].scene.scene; const k = MOOD[sc]; return canShow(k, sc) ? k : null; };
     const out = {};
-    let prev = 0;
+    let n = 0;
     while (true) {
-      let n = prev + gap[0] + Math.floor(rand() * (gap[1] - gap[0] + 1));
-      while (n <= text.length && !kindAt(n)) n++;
+      n += gap[0] + Math.floor(rand() * (gap[1] - gap[0] + 1));
       if (n > text.length) break;
-      out[text[n - 1]] = kindAt(n);
-      prev = n;
+      out[text[n - 1]] = MOOD[pages[text[n - 1]].scene.scene];
     }
     return out;
   }

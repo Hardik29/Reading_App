@@ -12,10 +12,9 @@ SEEDS = """
   const mk = (seed) => { let a = seed * 7919;
     return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a);
       t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
-  const canAt = (n) => { const q = pages[textIdx[n - 1]], k = mood[q.scene.scene];
-    return !!k && (k !== "lamp" || AR.paletteFor(q.scene.scene).lampOp > 0.05); };
-  const T2 = textIdx.filter((_, n) => canAt(n + 1)).length;   // text pages that can show a surprise
-  let slides = 0;
+  const scenesSeen = new Set(pages.map((q) => q.scene && q.scene.scene).filter(Boolean));
+  for (const s of scenesSeen) if (!mood[s]) bad.push("scene " + s + " has no surprise kind");
+  for (const s of scenesSeen) if (mood[s] === "lamp" && AR.paletteFor(s).lampOp <= 0.05) bad.push("lamp kind in " + s + " has no lamp");
   for (const [name, gap] of [["day", [6, 8]], ["bed", [10, 12]]]) {
     for (let seed = 1; seed <= 200; seed++) {
       const plan = AR.surprises.plan(pages, mk(seed), gap);
@@ -28,20 +27,20 @@ SEEDS = """
         if (pg.type !== "text") { bad.push("not a text page " + i); continue; }
         const g = ord.get(i) - prev; prev = ord.get(i);
         if (g < gap[0]) bad.push(name + " gap " + g + " too short, seed " + seed);
-        if (g > gap[1]) { slides++; const o = ord.get(i) - g; if (canAt(o + gap[1]) || canAt(ord.get(i) - 1)) bad.push(name + " gap " + g + " too long, seed " + seed); }
+        if (g > gap[1]) bad.push(name + " gap " + g + " too long, seed " + seed);
         if (plan[i] !== mood[pg.scene.scene]) bad.push("kind " + plan[i] + " for " + pg.scene.scene);
-        if (pg.scene.scene === "memory") bad.push("memory scene got one");
-        if (plan[i] === "lamp" && AR.paletteFor(pg.scene.scene).lampOp <= 0.05) bad.push("lamp in a scene without one");
       }
       if (idx[0] !== undefined && ord.get(idx[0]) < gap[0]) bad.push(name + " first too early");
+      if (idx[0] === undefined || ord.get(idx[0]) > gap[1]) bad.push(name + " first too late, seed " + seed);
+      if (T - (idx.length ? ord.get(idx[idx.length - 1]) : 0) >= gap[1] + 1 && T > gap[1]) bad.push(name + " tail too long, seed " + seed);
     }
   }
-  // pages in scenes that cannot show one (room has no lamp, memory) are left out of the lower bound
-  const lo = Math.floor(T2 / 8), hi = Math.ceil(T / 6);
+  // counts: every plan holds at least floor(T/max) and at most floor(T/min) surprises
+  const lo = Math.floor(T / 8), hi = Math.floor(T / 6);
   const dayOut = counts.day.filter((c) => c < lo || c > hi).length;
-  const bedLo = Math.floor(T2 / 12), bedHi = Math.ceil(T / 10);
+  const bedLo = Math.floor(T / 12), bedHi = Math.floor(T / 10);
   const bedOut = counts.bed.filter((c) => c < bedLo || c > bedHi).length;
-  return { bad: bad.slice(0, 5), variety: sigs.size, dayOut, bedOut, lo, hi, slides, T };
+  return { bad: bad.slice(0, 5), variety: sigs.size, dayOut, bedOut, lo, hi, T };
 })()
 """
 
