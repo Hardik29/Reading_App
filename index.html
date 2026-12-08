@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="css/scenes.css">
   <link rel="stylesheet" href="css/library.css">
   <link rel="stylesheet" href="css/reader.css">
+  <link rel="stylesheet" href="css/last-time.css">
 </head>
 <body data-view="library">
 
@@ -95,12 +96,11 @@
     <!-- Living Pages: the scene fills the whole page; the action happens at the bottom -->
     <div id="stage" aria-hidden="true"></div>
 
-    <!-- Shown while every scene is painted, so reading never pauses later -->
+    <!-- Waiting screen while the first scene is painted; Father Brown walks in place on the stage below -->
     <div id="loading" class="loading" hidden>
       <div class="loading-in">
-        <svg class="cover small"><use href="#cover"/></svg>
-        <h2>Preparing your immersive experience</h2>
-        <p class="muted" id="loadStep">Painting scenes</p>
+        <h2>Opening your book</h2>
+        <p id="loadLine" class="load-line"></p>
         <div class="bar-row"><span></span><span id="loadPct">0%</span></div>
         <div class="meter"><i id="loadMeter"></i></div>
       </div>
@@ -133,6 +133,7 @@
 
     <div id="pageBox" class="page-box">
       <div id="page" class="page"></div>
+      <div id="lastTime" class="last-time" hidden></div>
     </div>
     <div id="measure" class="page measure" aria-hidden="true"></div>
 
@@ -150,6 +151,7 @@
   <script src="js/stage/brushes.js"></script>
   <script src="js/stage/plates.js"></script>
   <script src="js/stage/figures.js"></script>
+  <script src="js/stage/surprise-art.js"></script>
   <script src="js/stage/stage.js"></script>
   <script src="js/core/settings.js"></script>
   <script src="js/core/streak.js"></script>
@@ -160,6 +162,8 @@
   <script src="js/reader/library.js"></script>
   <script src="js/reader/controls.js"></script>
   <script src="js/reader/menu.js"></script>
+  <script src="js/features/last-time.js"></script>
+  <script src="js/features/surprises.js"></script>
   <script src="js/main.js"></script>
 </body>
 </html>

@@ -1,0 +1,9 @@
+/* F7 "Last time": one plain line over the top padding of the page. No box, border, shadow or background. */
+.last-time { position: absolute; left: 0; right: 0; top: 0; z-index: 3; padding: 0 26px; height: 18px;
+  font: italic 12px/18px "Literata", Georgia, serif; color: var(--page-muted); text-align: center;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: auto;
+  opacity: 0; transition: opacity .5s ease; }
+.last-time.on { opacity: 1; }
+.last-time[hidden] { display: none; }
+:root[data-bedtime=on] .last-time { transition-duration: 1.2s; }
+@media (prefers-reduced-motion: reduce) { .last-time { transition: none; } }

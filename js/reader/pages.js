@@ -1,16 +1,30 @@
 // Showing a page, turning pages, and moving between scenes.
-// Uses: AR.settings, AR.save, AR.streak, AR.story, AR.words, AR.scenes, AR.pieceEl, AR.$, AR.root, Stage.*.
-// Adds: AR.reader = { pages, index }, AR.render(i), AR.goTo(i, animate, walkOnJump),
-//       AR.next(), AR.prev(), AR.nextScene(), AR.prevScene().
+// Uses: AR.TURN_MS, AR.settings, AR.save, AR.streak, AR.story, AR.words, AR.scenes, AR.pieceEl, AR.$, AR.root, Stage.*.
+// Adds: AR.panFor(i) -> { pan, run }, AR.bookTitle, AR.teaserFor(ep), AR.reader = { pages, index }, AR.render(i), AR.goTo(i, animate, walkOnJump),
+//       AR.pageHooks (callbacks (i, old, animate) run at the end of goTo), AR.next(), AR.prev(), AR.nextScene(), AR.prevScene().
 window.AR = window.AR || {};
 (() => {
   const $ = AR.$;
   const pageBox = $("pageBox"), pageEl = $("page"), slider = $("slider"), markBtn = $("markBtn"), fontMenu = $("fontMenu");
   const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  AR.pageHooks = [];
+  const runHooks = (i, old, animate) => AR.pageHooks.forEach((fn) => fn(i, old, animate));
   const reader = AR.reader = { pages: [], index: -1 };
 
-  $("barTitle").textContent = "The Wisdom of Father Brown";
+  AR.bookTitle = "The Wisdom of Father Brown";  // book title; AR.story.title is the chapter
+  $("barTitle").textContent = AR.bookTitle;
   $("barSub").textContent = "I · " + AR.story.title;
+
+  // Teaser for the hook page of scene ep: the start of scene ep + 1, cut at a sentence end.
+  function teaserFor(ep) {
+    const w = AR.words[AR.scenes[ep + 1].from].slice(0, 30);
+    const end = w.findIndex((x, k) => k >= 5 && /[.!?][’”)]*$/.test(x));
+    if (end >= 0) return w.slice(0, end + 1).join(" ");
+    const part = w.slice(0, 24);
+    while (part.length > 1 && part[part.length - 1].replace(/\W/g, "").length < 3) part.pop();
+    return part.join(" ") + " …";
+  }
+  AR.teaserFor = teaserFor;
 
   function render(i) {
     const { story, scenes } = AR;
@@ -34,6 +48,15 @@ window.AR = window.AR || {};
     } else {
       pg.pieces.forEach((piece) => pageEl.appendChild(AR.pieceEl(piece)));
     }
+    renderBar(i);
+  }
+
+  // The bar around the page: scene name, page number, slider and bookmark. It is not part of the
+  // flipping page, so a turn updates it at once (the page text waits until the page is hidden).
+  function renderBar(i) {
+    const { story, scenes } = AR;
+    const pages = reader.pages;
+    const pg = pages[i];
     $("pageNum").textContent = `${i + 1} / ${pages.length}`;
     $("barSub").textContent = pg.type === "cover" ? "I · " + story.title
       : `Scene ${Math.min(pg.ep + 1, scenes.length)} of ${scenes.length}`;
@@ -45,9 +68,7 @@ window.AR = window.AR || {};
 
   // The page at the end of each scene: how far you are, a teaser, and a clear place to stop.
   function renderHook(pg) {
-    const { scenes, words } = AR;
-    const next = scenes[pg.ep + 1];
-    const teaser = words[next.from].slice(0, 16).join(" ");
+    const { scenes } = AR;
     pageEl.innerHTML = `<div class="cover-in hook">
       <p class="series">Scene ${pg.ep + 1} of ${scenes.length} complete</p>
       <div class="dots">${scenes.map((_, k) => `<i class="${k <= pg.ep ? "on" : ""}"></i>`).join("")}</div>
@@ -56,8 +77,20 @@ window.AR = window.AR || {};
       <button class="primary" data-act="next-scene">Next scene <span aria-hidden="true">↑</span></button>
       <button class="quiet-btn" data-act="stop">Stop here</button>
       <p class="hint">Swipe up for the next scene</p></div>`;
-    pageEl.querySelector(".teaser").textContent = teaser + " …";
+    pageEl.querySelector(".teaser").textContent = AR.teaserFor(pg.ep);
     pageEl.querySelector(".streak").textContent = AR.streak.doneToday() ? `Today's scene done · ${AR.streak.current()}-day streak` : "";
+  }
+
+  // Where the backdrop sits on page i. The plate is 1.5 worlds wide, so it pans inside one scene (a run of pages
+  // with the same scene id) and never wraps: pan = min(PAN_MAX, perPage * pages since the run began).
+  // run = the first page of that run; a new run starts at pan 0.
+  function panFor(i) {
+    const pages = reader.pages, id = pages[i].scene.scene;
+    let start = i, end = i;
+    while (start > 0 && pages[start - 1].scene.scene === id) start--;
+    while (end < pages.length - 1 && pages[end + 1].scene.scene === id) end++;
+    const perPage = Math.min(45, AR.WORLD.PAN_MAX / Math.max(1, end - start));
+    return { pan: Math.min(AR.WORLD.PAN_MAX, perPage * (i - start)), run: start };
   }
 
   function applyScene(entry) {
@@ -74,6 +107,7 @@ window.AR = window.AR || {};
     window.Stage.prepare(next.scene.scene, () => $("ready").classList.add("on"));
   }
 
+  let renderTimer = null;
   function goTo(i, animate, walkOnJump) {
     const pages = reader.pages;
     if (i < 0 || i >= pages.length || i === reader.index) return;
@@ -87,10 +121,12 @@ window.AR = window.AR || {};
 
     // a jump of more than one page (slider) or no motion: no walk, just arrive
     if (!animate || reduceMotion || (Math.abs(i - old) > 1 && !walkOnJump)) {
+      clearTimeout(renderTimer);
       render(i);
       applyScene(pages[i].scene);
       window.Stage.standAt(i);
       prepareNext();
+      runHooks(i, old, animate);
       return;
     }
 
@@ -98,10 +134,15 @@ window.AR = window.AR || {};
     pageBox.classList.remove("turn-next", "turn-prev");
     void pageBox.offsetWidth;
     pageBox.classList.add(dir > 0 ? "turn-next" : "turn-prev");
-    setTimeout(() => render(i), 220);
+    const ms = AR.TURN_MS * Stage.slow();   // the flip, the walk and the scene fade all take this long
+    pageBox.style.setProperty("--turn-ms", ms + "ms");
+    clearTimeout(renderTimer);
+    renderBar(i);
+    renderTimer = setTimeout(() => render(i), Math.round(ms * 0.4));   // 40% = the keyframe where the page is hidden
     if (pages[i].scene !== pages[old].scene) applyScene(pages[i].scene);
-    if (AR.settings.ambient) window.Stage.walk(dir, prepareNext);
+    if (AR.settings.ambient) window.Stage.walk(i, prepareNext);
     else { window.Stage.standAt(i); prepareNext(); }
+    runHooks(i, old, animate);
   }
 
   const reading = () => document.body.dataset.view === "read";
@@ -125,6 +166,7 @@ window.AR = window.AR || {};
 
   AR.render = render;
   AR.goTo = goTo;
+  AR.panFor = panFor;
   AR.next = next;
   AR.prev = prev;
   AR.nextScene = nextScene;

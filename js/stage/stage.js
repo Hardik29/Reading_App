@@ -1,57 +1,104 @@
 // The stage, painted with p5.brush (watercolour fills and brush strokes).
 //
 // How it works:
-// - Each scene is painted ONCE into its own "plate" (AR.paintPlate). Painting is slow, so
-//   plates are painted ahead while you read.
-// - Every frame we only show the plate (panned when Father Brown walks), then brush
+// - Each scene is painted ONCE into its own "plate" (AR.plateSteps). Painting is slow, so it
+//   is cut into small steps: one step per tick, never during a walk, so reading stays smooth.
+//   Opening the book paints only the first scene (Stage.paintFirst); the rest follow in the background.
+// - Every frame we show the plate (1.5 worlds wide; it pans inside its scene while Father Brown walks), then brush
 //   Father Brown, birds and leaves on top. A fixed random seed keeps his strokes steady.
 // - Scene colours come from css/scenes.css via AR.paletteFor, so the palette lives in one place.
 //
-// Uses: AR.WORLD, AR.paletteFor, AR.paintPlate, AR.drawNear, AR.drawHero, AR.particles, the global `brush`.
-// Adds: window.Stage = { walk, standAt, setScene, prepare, paintAll, isPainted, setAmbient, setBedtime, fit }.
+// Uses: AR.WORLD, AR.TURN_MS, AR.panFor, AR.paletteFor, AR.plateSteps, AR.paint, AR.drawNear, AR.drawHero, AR.particles, AR.surpriseArt, the global `brush`.
+// Adds: window.Stage = { walk, standAt, setScene, prepare, paintFirst, paintRest, isPainted, paintLog,
+//   setWaiting, setAmbient, surprise, setBedtime, slow, state, walkLog, walkCount, fit,
+//   plate, forget, current (the last three are for tests) }.
 window.AR = window.AR || {};
 {
-  const { W: WORLD_W, BOTTOM, STEP } = AR.WORLD;
+  const { W: WORLD_W, GROUND, BOTTOM, STEP, EDGE } = AR.WORLD;
   const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const stageEl = document.getElementById("stage");
 
   const sketch = (p) => {
     brush.instance(p);
 
-    const view = { scale: 1, top: 0, offset: 0 };  // scale: pixels per world unit; top: world y at the top of the screen; offset: how far the world has scrolled
+    const view = { scale: 1, top: 0, offset: 0, pan: 0, textBottom: 0 };  // pan: how far the backdrop plate has moved (inside its scene, never wraps); scale: pixels per world unit; top: world y at the top of the screen; offset: how far the world has scrolled; textBottom: world y of the page text's bottom edge
     let facing = 1;
     let walkT = -1;       // walk progress 0..1, or -1 when standing
     let walkFrom = 0, walkTo = 0, walkStart = 0, walkDone = null;
+    let panFrom = 0, panTo = 0, walkMs = 0;   // the backdrop pan walks along; walkMs is fixed when the walk starts
+    let curRun = -1;      // which run of pages with one scene we are in (see AR.panFor); the pan restarts at 0 in a new one
+    let fadePan = 0, fadeMs = 0;   // the old scene's plate keeps its own pan while it fades out
+    let heldPan = null;   // while the new scene is still being painted, the old plate stays at this pan
+    let walkEntry = null; // the walkLog entry of the walk now running
+    const walkLog = [];   // for tests: { to, start, end, cut } of the last 50 walks (times from performance.now())
     let scene = "seafront", fadeFrom = null, fadeStart = 0;
     let ambientOn = true;
     let slow = 1;         // bedtime: 1.6, so walks, fades and birds take longer
     let ready = false;    // true once the canvas exists
+    let waiting = false;  // the waiting screen: no plate, Father Brown walks in place
+    let paper = "#f4efe4"; // page colour behind the waiting screen (read from --paper)
     const plates = {};    // scene id -> painted image
     let nextBird = 0, nextLeaf = 0;
+    let surprise = null;  // F6: the one small surprise alive now, { kind, born, life }
 
-    function plateFor(id) {
-      if (!plates[id]) plates[id] = AR.paintPlate(p, id, view);
-      return plates[id];
+    // Paint plates in the background, one small step per tick (never during a walk).
+    const queue = [];     // scene ids still to paint, next first
+    const jobs = {};      // scene id -> { plate, next, onProgress } while being painted
+    const callbacks = {}; // scene id -> callbacks to run once it is painted
+    const paintLog = [];  // ms of every step, to check none runs long
+    let queueTimer = null;
+
+    function runStep() {
+      const id = queue[0];
+      let job = jobs[id];
+      if (!job) job = jobs[id] = { plate: AR.plateSteps(p, id, view), next: 0, onProgress: null };
+      if (!job.plate.idle()) return;   // the GPU is still busy with the last step: try again next tick
+      const t0 = performance.now();
+      const total = job.plate.steps.length;
+      if (job.next < total) job.plate.steps[job.next++]();
+      else plates[id] = job.plate.finish();
+      paintLog.push(performance.now() - t0);
+      const finished = !!plates[id];
+      if (job.onProgress) job.onProgress(finished ? total + 1 : job.next, total + 1);   // the last tick turns the plate into an image
+      if (finished) {
+        queue.shift();
+        delete jobs[id];
+        const cbs = callbacks[id] || [];
+        delete callbacks[id];
+        cbs.forEach((cb) => cb());
+      }
     }
 
-    // Paint the next scene in the background while the reader reads (never during a walk),
-    // so a page turn never waits for painting.
-    const queue = [];
-    const waiting = {};   // scene id -> callbacks to run once it is painted
-    let queueTimer = null;
     function runQueue() {
       if (queueTimer || !queue.length) return;
       queueTimer = setTimeout(() => {
         queueTimer = null;
-        if (!ready) { runQueue(); return; }   // canvas not made yet: try again shortly
-        const id = queue.shift();
-        if (id) {
-          plateFor(id);
-          (waiting[id] || []).forEach((cb) => cb());
-          delete waiting[id];
-        }
+        if (!ready || walkT >= 0) { runQueue(); return; }   // not yet, or Father Brown is walking
+        runStep();
         runQueue();
-      }, 300);
+      }, waiting ? 4 : (callbacks[queue[0]] ? 20 : 250));   // short gap when someone waits for this scene
+    }
+
+    function addToQueue(id, front) {
+      if (plates[id]) return;
+      const i = queue.indexOf(id);
+      if (front) {
+        if (i > 0) queue.splice(i, 1);
+        if (i !== 0) queue.unshift(id);
+      } else if (i < 0) queue.push(id);
+      runQueue();
+    }
+
+    // the scene on screen, and the one we are waiting to fade to
+    let pending = null;
+    function showScene(id) {
+      pending = null;   // nothing to wait for now: newRun must not hold the new plate at the old pan
+      // the old plate fades at the pan it had: view.pan still holds it, unless the walk already moved on (heldPan)
+      fadePan = heldPan === null ? view.pan : heldPan; heldPan = null;
+      fadeFrom = plates[scene] ? scene : null; fadeStart = p.millis(); fadeMs = AR.TURN_MS * slow; scene = id;
+      if (id === "release") AR.particles.clear();
+      surprise = null;   // F6: a surprise never carries over into the next scene
+      wake();
     }
 
     const birdScenes = ["seafront", "wind", "twilight", "release"];
@@ -70,7 +117,7 @@ window.AR = window.AR || {};
     };
 
     // Only redraw while something moves; otherwise the canvas rests.
-    const busy = () => walkT >= 0 || fadeFrom !== null || AR.particles.count() > 0;
+    const busy = () => walkT >= 0 || fadeFrom !== null || AR.particles.count() > 0 || surprise !== null || (waiting && !reduceMotion);
     function wake() { if (ready && !p.isLooping()) p.loop(); }
 
     // Every second: start a bird or leaf now and then (this wakes the canvas).
@@ -84,31 +131,67 @@ window.AR = window.AR || {};
     function measureWorld() {
       view.scale = p.width / WORLD_W;
       view.top = BOTTOM - p.height / view.scale;
+      const box = document.getElementById("pageBox").getBoundingClientRect();   // F6: surprises are drawn below the text
+      view.textBottom = view.top + (box.bottom - stageEl.getBoundingClientRect().top) / view.scale;
     }
 
-    // The painted backdrop stays still.
-    function drawPlate(g, alpha) {
+    // The painted backdrop (1.5 worlds wide) slides left by pan world units, so it shows a different part of the picture.
+    // The pan of the plate on screen: the old pan while its scene waits to be painted (heldPan), else view.pan.
+    const shownPan = () => heldPan === null ? view.pan : heldPan;
+
+    function drawPlate(g, alpha, pan) {
       p.tint(255, alpha);
-      p.image(g, 0, 0, p.width, p.height);
+      p.image(g, -pan * view.scale, 0, g.width, p.height);
       p.noTint();
+    }
+
+    // The waiting screen: paper, a ground line, and Father Brown walking in place.
+    function drawWaiting(now) {
+      const pal = AR.paletteFor(scene);
+      p.background(paper);
+      p.push();
+      p.translate(-p.width / 2, -p.height / 2);
+      p.scale(view.scale);
+      p.translate(0, -view.top);
+      p.randomSeed(11);
+      AR.paint.strokeLine("2B", pal.figure, 1.4, -EDGE, GROUND, WORLD_W + EDGE, GROUND);
+      const phase = reduceMotion ? 0 : now / 220 / slow;
+      const swing = Math.sin(phase);
+      AR.drawHero(p, pal, { swing, bob: -Math.abs(swing) * 2, facing: 1 });
+      p.pop();
     }
 
     p.draw = () => {
       const now = p.millis();
+      if (waiting) { drawWaiting(now); if (!busy()) p.noLoop(); return; }
       p.clear();
       p.push();
       p.translate(-p.width / 2, -p.height / 2);
 
+      // walking
+      let swing = 0, bob = 0;
+      if (walkT >= 0) {
+        if (walkEntry && walkEntry.start === null) walkEntry.start = performance.now();
+        const t = Math.min(1, (now - walkStart) / walkMs);
+        const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+        view.offset = walkFrom + (walkTo - walkFrom) * e;
+        view.pan = panFrom + (panTo - panFrom) * e;
+        const strength = Math.sin(Math.PI * t);
+        const phase = (view.offset / 13) * facing;
+        swing = Math.sin(phase) * strength;
+        bob = -Math.abs(Math.sin(phase)) * 2 * strength;
+        if (t >= 1) { walkT = -1; view.offset = walkTo; view.pan = panTo; endWalk(false); }
+      }
       // plates, cross-fading on a scene change (nothing to show until the scene is painted)
       const cur = plates[scene];
       if (!cur) { p.pop(); return; }
       if (fadeFrom && plates[fadeFrom]) {
-        const k = Math.min(1, (now - fadeStart) / (1600 * slow));
-        drawPlate(plates[fadeFrom], 255);
-        drawPlate(cur, 255 * k);
+        const k = Math.min(1, (now - fadeStart) / fadeMs);
+        drawPlate(plates[fadeFrom], 255, fadePan);
+        drawPlate(cur, 255 * k, shownPan());
         if (k >= 1) fadeFrom = null;
       } else {
-        drawPlate(cur, 255);
+        drawPlate(cur, 255, shownPan());
       }
 
       p.scale(view.scale);
@@ -118,70 +201,111 @@ window.AR = window.AR || {};
       // gentle life while reading
       if (ambientOn && !reduceMotion) AR.particles.draw(p, pal, p.millis(), slow);
 
-      // walking
-      let swing = 0, bob = 0;
-      if (walkT >= 0) {
-        const t = Math.min(1, (now - walkStart) / (1600 * slow));
-        const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-        view.offset = walkFrom + (walkTo - walkFrom) * e;
-        const strength = Math.sin(Math.PI * t);
-        const phase = (view.offset / 13) * facing;
-        swing = Math.sin(phase) * strength;
-        bob = -Math.abs(Math.sin(phase)) * 2 * strength;
-        if (t >= 1) { walkT = -1; view.offset = walkTo; const d = walkDone; walkDone = null; d && d(); }
-      }
       AR.drawNear(p, pal, view);
       AR.drawHero(p, pal, { swing, bob, facing });
+      // F6: a small surprise on top, drawn only here in the frame (never between plate steps)
+      if (surprise) {
+        const t = (now - surprise.born) / surprise.life;
+        if (t >= 1) surprise = null; else AR.surpriseArt.draw(p, pal, surprise.kind, t, view);
+      }
       p.pop();
       if (!busy()) p.noLoop();
     };
 
+    // A walk ends (or is cut by the next one): note the time and run its done callback.
+    function endWalk(cut) {
+      const now = performance.now();
+      if (walkEntry) { if (walkEntry.start === null) walkEntry.start = now; walkEntry.end = now; walkEntry.cut = cut; walkEntry = null; }
+      const d = walkDone; walkDone = null;
+      d && d();
+    }
+
+    // Entering another run of pages (another scene). If its plate is not painted yet, the old plate
+    // stays on screen at its own pan until the fade (heldPan). The new pan is set at once.
+    function newRun(target) {
+      if (pending && heldPan === null) heldPan = view.pan;
+      view.pan = target.pan;
+      curRun = target.run;
+    }
+
     // ---------- public controls ----------
     window.Stage = {
-      walk(dir, done) {
-        facing = dir;
-        if (reduceMotion) { view.offset += dir * STEP; done && done(); return; }
-        walkFrom = view.offset; walkTo = view.offset + dir * STEP; walkStart = p.millis(); walkT = 0; walkDone = done;
+      // Walk to page toIndex. A walk still running is cut short (its done() runs now) and the new one starts from where he is.
+      walk(toIndex, done) {
+        if (reduceMotion) { window.Stage.standAt(toIndex); done && done(); return; }
+        if (walkT >= 0) endWalk(true);
+        const target = AR.panFor(toIndex);
+        if (target.run !== curRun) newRun(target);   // a new scene: its backdrop appears in place, no slide
+        panFrom = view.pan; panTo = target.pan; walkMs = AR.TURN_MS * slow;
+        window.Stage.walkCount++;
+        walkFrom = view.offset; walkTo = toIndex * STEP;
+        facing = Math.sign(walkTo - walkFrom) || facing;
+        walkStart = p.millis(); walkT = 0; walkDone = done;
+        walkEntry = { to: walkTo, start: null, end: null, cut: false };
+        walkLog.push(walkEntry);
+        if (walkLog.length > 50) walkLog.shift();
         wake();
       },
-      standAt(pageIndex) { walkT = -1; view.offset = pageIndex * STEP; facing = 1; wake(); },
+      // Rest at page pageIndex: always view.offset === pageIndex * STEP.
+      standAt(pageIndex) {
+        if (walkT >= 0) { walkT = -1; endWalk(true); }
+        const target = AR.panFor(pageIndex);
+        if (target.run !== curRun) newRun(target);
+        view.offset = pageIndex * STEP; view.pan = target.pan; facing = 1; wake();
+      },
+      slow() { return slow; },
+      // platePan: the pan of the plate on screen; fadePan: the pan of the old plate while it fades (null when none)
+      state() {
+        return { offset: view.offset, pan: view.pan, walking: walkT >= 0, slow,
+          platePan: shownPan(), fadePan: fadeFrom ? fadePan : null };
+      },
+      walkCount: 0,   // for tests: how many walks were started (walkLog keeps only the last 50)
+      walkLog,
+      // Never paints on the spot: the old picture stays until the new plate is ready, then fades.
       setScene(id) {
-        if (id === scene) return;
-        if (!ready) { scene = id; return; }
-        plateFor(id);   // usually already painted in the background
-        fadeFrom = scene; fadeStart = p.millis(); scene = id;
-        if (id === "release") AR.particles.clear();
-        wake();
+        pending = id === scene ? null : id;
+        if (id === scene) { heldPan = null; return; }
+        if (!ready) { pending = null; scene = id; return; }
+        if (plates[id]) { showScene(id); return; }
+        window.Stage.prepare(id, () => { if (pending === id) { pending = null; showScene(id); } });
       },
       // Ask for a scene to be painted next; done() runs once it is ready.
       prepare(id, done) {
         if (plates[id]) { done && done(); return; }
-        if (done) (waiting[id] = waiting[id] || []).push(done);
-        const i = queue.indexOf(id);
-        if (i > 0) queue.splice(i, 1);
-        if (i !== 0) queue.unshift(id);
-        runQueue();
+        if (done) (callbacks[id] = callbacks[id] || []).push(done);
+        addToQueue(id, true);
       },
-      // Paint every scene now (used by the loading screen). Yields between scenes so the
-      // progress bar can update. onProgress(done, total) then onDone() when all are ready.
-      paintAll(ids, onProgress, onDone) {
-        const todo = ids.filter((id) => !plates[id]);
-        const total = ids.length;
-        let done = total - todo.length;
-        onProgress(done, total);
-        const next = () => {
-          if (!ready) { setTimeout(next, 100); return; }
-          const id = todo.shift();
-          if (!id) { wake(); onDone(); return; }
-          plateFor(id);
-          done += 1;
-          onProgress(done, total);
-          setTimeout(next, 30);
-        };
-        setTimeout(next, 30);
+      // Open the book: paint one scene, a step at a time. onProgress(done, total) counts steps.
+      paintFirst(id, onProgress, onDone) {
+        if (plates[id]) { onProgress(1, 1); onDone(); return; }
+        if (!jobs[id]) jobs[id] = { plate: AR.plateSteps(p, id, view), next: 0, onProgress: null };
+        jobs[id].onProgress = onProgress;
+        onProgress(jobs[id].next, jobs[id].plate.steps.length + 1);
+        window.Stage.prepare(id, onDone);
+      },
+      // Paint these scenes in the background, after everything already queued.
+      paintRest(ids) { ids.forEach((id) => addToQueue(id, false)); },
+      paintLog,
+      // for tests: the painted plate of a scene, forget it so it paints again, the scene on screen
+      plate(id) { return plates[id]; },
+      forget(id, done) { delete plates[id]; window.Stage.prepare(id, done); },
+      current() { return scene; },
+      setWaiting(on) {
+        waiting = on;
+        if (on) paper = getComputedStyle(document.documentElement).getPropertyValue("--paper").trim() || paper;
+        wake();
       },
       isPainted(ids) { return ids.every((id) => plates[id]); },
-      setAmbient(on) { ambientOn = on; if (!on) AR.particles.clear(); wake(); },
+      setAmbient(on) { ambientOn = on; if (!on) { AR.particles.clear(); surprise = null; } wake(); },
+      // F6: start one small surprise (fox, lamp, flock, star). false if it would not show: ambient off, reduced motion, busy, or no lamp here.
+      surprise(kind) {
+        if (!ready || !ambientOn || reduceMotion || waiting || surprise || !AR.surpriseArt.LIFE[kind]) return false;
+        if (kind === "lamp" && AR.paletteFor(pending || scene).lampOp <= 0.05) return false;
+        measureWorld();   // the text may have changed size since the last frame
+        surprise = { kind, born: p.millis(), life: AR.surpriseArt.LIFE[kind] * slow };
+        wake();
+        return true;
+      },
       // Bedtime: slower walks and fades, and birds and leaves come about 2.5 times less often.
       setBedtime(on) { slow = on ? 1.6 : 1; },
       fit() {
@@ -192,6 +316,7 @@ window.AR = window.AR || {};
         p.resizeCanvas(r.width, r.height);
         measureWorld();
         for (const k of Object.keys(plates)) delete plates[k];
+        for (const k of Object.keys(jobs)) { jobs[k].plate.abort(); delete jobs[k]; }   // painted at the old size
         wake();
       },
     };

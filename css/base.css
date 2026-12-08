@@ -41,6 +41,7 @@ body[data-view=read] { overflow: hidden; }
 .menu { position: absolute; color: var(--ink); right: 10px; top: 58px; width: 250px; padding: 8px 14px; border-radius: 16px;
   background: var(--paper); box-shadow: 0 10px 30px rgba(0, 0, 0, .18); }
 .menu[hidden] { display: none; }
+@media (max-width: 560px) { .menu { position: fixed; top: auto; left: 0; right: 0; bottom: 0; width: auto; border-radius: 16px 16px 0 0; box-shadow: none; } }
 .menu-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 48px; font-size: 15px; }
 .menu-row + .menu-row { border-top: 1px solid var(--line); }
 .menu-row > span:first-child { flex: 1; }
