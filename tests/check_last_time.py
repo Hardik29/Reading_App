@@ -14,12 +14,24 @@ LINES_JS = """(() => { const out = [];
   return out; })()"""
 STRIP_JS = """(() => [...document.querySelectorAll('#lastTime .lt-label, #lastTime .lt-text')].map((e) => {
   const q = e.getBoundingClientRect(); return [q.left, q.top, q.right, q.bottom].map(Math.round); }))()"""
-EXPECT_JS = """(() => { const w = AR.words.flat().slice(0, 2000), end = (t) => /[.!?][’”)"']*$/.test(t);
+EXPECT_JS = """(() => { const W = AR.settings.word, w = AR.words.flat().slice(0, W), end = (t) => /[.!?][’”)"']*$/.test(t);
   let e = w.length - 1; while (e >= 0 && !end(w[e])) e--;
   let s = e, f = 0; while (s > 0) { if (end(w[s - 1]) && ++f === 2) break; s--; }
-  let part = w.slice(s, e + 1), cut = part.length > 60; if (cut) part = part.slice(-60);
-  let n = 0, para = 0; for (; para < AR.words.length; para++) { n += AR.words[para].length; if (n > 2000) break; }
-  return { sentences: (cut ? '… ' : '') + part.join(' '), label: AR.sceneFor(para).label, words: part.length }; })()"""
+  let part = w.slice(s, e + 1);
+  let n = 0, para = 0; for (; para < AR.words.length; para++) { n += AR.words[para].length; if (n > W) break; }
+  return { sentences: part.join(' '), label: AR.sceneFor(para).label, words: part.length }; })()"""
+
+
+def end_of(shown, full, name):
+    """The shown text is the whole of `full`, or '… ' plus the exact end of it (whole words)."""
+    if not shown:
+        return [f"{name}: strip sentences are empty"]
+    if shown == full:
+        return []
+    tail = shown[2:] if shown.startswith("… ") else None
+    if tail and full.endswith(" " + tail):
+        return []
+    return [f"{name}: strip sentences {shown!r} are not the end of the last two sentences {full!r}"]
 
 
 def open_reader(browser, seed, problems, size=(390, 844)):
@@ -45,10 +57,11 @@ def run(browser):
     sent = page.inner_text("#lastTime .lt-text").strip()
     if got != {"label": want["label"], "sentences": want["sentences"]}:
         problems.append(f"AR.lastTime.text(2000) {got!r} is not the scene label and last two sentences {want!r}")
+    if page.evaluate("AR.lastTime.lastSentences(2000, 2)") != want["sentences"]:
+        problems.append("AR.lastTime.lastSentences(2000, 2) is not the last two sentences from the book")
     if label != want["label"] or not label:
         problems.append(f"strip label {label!r} is not the scene label {want['label']!r}")
-    if sent != want["sentences"] or not sent:
-        problems.append(f"strip sentences {sent!r} are not the last two sentences {want['sentences']!r}")
+    problems += end_of(sent, want["sentences"], "phone")
     if not re.search(r"[.!?][’”)]*$", sent):
         problems.append(f"strip sentences do not end on a full stop: {sent!r}")
     page.wait_for_timeout(1500)
@@ -59,10 +72,8 @@ def run(browser):
     # a longer strip must not move or cover the page text (phone and laptop, checked below for laptop)
     lh = page.evaluate("parseFloat(getComputedStyle(document.querySelector('#lastTime .lt-text')).lineHeight)")
     th = page.evaluate("document.querySelector('#lastTime .lt-text').getBoundingClientRect().height")
-    if th > 6 * lh + 1:
-        problems.append(f"strip sentences take more than 6 lines: {th} px of {lh} px lines")
-    if want["words"] <= 60 and page.evaluate("(() => { const e = document.querySelector('#lastTime .lt-text'); return e.scrollHeight > e.clientHeight + 1; })()"):
-        problems.append("strip sentences are cut off")
+    if th > 3 * lh + 1:
+        problems.append(f"strip sentences take more than 3 lines: {th} px of {lh} px lines")
     lines_on = page.evaluate(LINES_JS)
     strip = page.evaluate(STRIP_JS)
     for a in strip:
@@ -97,6 +108,10 @@ def run(browser):
         lines_on, strip = page.evaluate(LINES_JS), page.evaluate(STRIP_JS)
         if not strip:
             problems.append(f"{name}: strip has no label or sentences")
+        else:
+            problems += end_of(page.inner_text("#lastTime .lt-text").strip(), page.evaluate(EXPECT_JS)["sentences"], name)
+            if "phone" in name and strip[-1][3] - strip[-1][1] > 3 * 18 + 1:
+                problems.append(f"{name}: strip sentences take more than 3 lines: {strip[-1]}")
         for a in strip:
             for b in lines_on:
                 if a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]:
@@ -106,6 +121,30 @@ def run(browser):
         pg = page.evaluate("(() => { const r = document.getElementById('pageBox').getBoundingClientRect(); return [r.top, r.bottom]; })()")
         if box[1] > pg[1] + 1:
             problems.append(f"{name}: strip runs below the page area (cut off): {box} vs {pg}")
+        page.evaluate("AR.lastTime.hide()")
+        page.wait_for_selector("#lastTime", state="hidden", timeout=3000)
+        if page.evaluate(LINES_JS) != lines_on:
+            problems.append(f"{name}: text lines moved when the strip hid")
+        page.close()
+
+    # saved word on the "The End" page: the strip is visible, inside the page area, not over the text
+    for name, size in [("end page phone", (390, 844)), ("end page laptop", (1280, 800))]:
+        page = open_reader(browser, {**seed, "word": 7000}, problems, size)
+        page.wait_for_selector("#lastTime", state="visible", timeout=5000)
+        on_end = page.evaluate("!!document.querySelector('#page .end')")
+        lines_on, strip = page.evaluate(LINES_JS), page.evaluate(STRIP_JS)
+        pg = page.evaluate("(() => { const r = document.getElementById('pageBox').getBoundingClientRect(); return [r.top, r.bottom]; })()")
+        if not on_end:
+            problems.append(f"{name}: word 7000 did not open the The End page")
+        if not strip or not page.evaluate("document.getElementById('lastTime').getBoundingClientRect().height > 0"):
+            problems.append(f"{name}: strip not visible on the The End page")
+        for a in strip:
+            if a[1] < pg[0] - 1 or a[3] > pg[1] + 1:
+                problems.append(f"{name}: strip {a} is outside the page area {pg}")
+            for b in lines_on:
+                if a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]:
+                    problems.append(f"{name}: strip {a} overlaps a text line {b}")
+                    break
         page.evaluate("AR.lastTime.hide()")
         page.wait_for_selector("#lastTime", state="hidden", timeout=3000)
         if page.evaluate(LINES_JS) != lines_on:

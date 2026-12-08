@@ -3,7 +3,7 @@
 // Adds: AR.lastTime = { AWAY_MS, lastSentences(word, n), text(word), show(), hide(), isShown() }.
 window.AR = window.AR || {};
 (() => {
-  const AWAY_MS = 8 * 3600 * 1000, SHOW_MS = 5000, MAX_WORDS = 60;
+  const AWAY_MS = 8 * 3600 * 1000, SHOW_MS = 5000, MAX_LINES = 3;
   const el = AR.$("lastTime"), box = AR.$("pageBox"), pageEl = AR.$("page");
   const labelEl = document.createElement("span"), textEl = document.createElement("span");
   labelEl.className = "lt-label"; textEl.className = "lt-text";
@@ -22,10 +22,7 @@ window.AR = window.AR || {};
       if (endsSentence(w[start - 1]) && ++found === n) break;
       start--;
     }
-    let part = w.slice(start, end + 1);
-    const cut = part.length > MAX_WORDS;
-    if (cut) part = part.slice(-MAX_WORDS);
-    return (cut ? "… " : "") + part.join(" ");
+    return w.slice(start, end + 1).join(" ");
   };
 
   // The scene label of the paragraph that holds the saved word, and the last two sentences before it.
@@ -35,11 +32,23 @@ window.AR = window.AR || {};
     return { label: AR.sceneFor(para).label, sentences: lastSentences(word, 2) };
   };
 
+  // Show only the end of the sentences ("… " first) when they do not fit in MAX_LINES lines.
+  const fit = (sentences) => {
+    const words = sentences.split(" "), lh = parseFloat(getComputedStyle(textEl).lineHeight) || 18;
+    for (let cut = 0; cut < words.length - 1; cut++) {
+      textEl.textContent = (cut ? "… " : "") + words.slice(cut).join(" ");
+      if (textEl.getBoundingClientRect().height <= MAX_LINES * lh + 1) return;
+    }
+  };
+
   // Sit just under the last line of page text, so the text never moves and is never covered.
+  // No room below (the "The End" page): sit just above the first line instead.
   const place = () => {
-    const last = pageEl.lastElementChild;
-    const top = last ? last.getBoundingClientRect().bottom - box.getBoundingClientRect().top + 14 : box.clientHeight * 0.62;
-    el.style.top = Math.round(top) + "px";
+    const ps = pageEl.querySelectorAll("p"), boxTop = box.getBoundingClientRect().top;
+    if (!ps.length) { el.style.top = Math.round(box.clientHeight * 0.62) + "px"; return; }
+    const below = ps[ps.length - 1].getBoundingClientRect().bottom - boxTop + 14;
+    const above = ps[0].getBoundingClientRect().top - boxTop - 14 - el.offsetHeight;
+    el.style.top = Math.round(below + el.offsetHeight > box.clientHeight && above >= 0 ? above : below) + "px";
   };
 
   const hide = () => {
@@ -57,8 +66,8 @@ window.AR = window.AR || {};
     if (!t.sentences) return;
     clearTimeout(fadeTimer);
     labelEl.textContent = t.label;
-    textEl.textContent = t.sentences;
     el.hidden = false;
+    fit(t.sentences);
     place();
     void el.offsetWidth; // let the fade start from 0
     el.classList.add("on");
