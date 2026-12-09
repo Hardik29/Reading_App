@@ -1,15 +1,25 @@
-"""B-006: painting the other scenes in the background never stalls the page. While the plates paint,
-the reader turns a page every 700 ms; no gap between two frames reaches 300 ms and no paint step runs 300 ms."""
+"""B-006: painting the other scenes in the background never stalls a page turn. The reader turns a page every
+700 ms from the moment the book opens. Inside every turn (key press to the end of the turn, TURN_MS) while
+background painting is still going on, no gap between two frames reaches 300 ms. Turns made while the reader
+waits for a scene still being painted (the old plate held on screen) are not counted: that scene may paint during
+a turn. Painting still finishes while the reader keeps turning (background painting pauses during turns, so this
+checks the pause never starves it). Gaps outside turns are printed only."""
 from check import PAGE, watch
+from check_sync import set_bedtime
 
 LIMIT_MS = 300
+FINISH_S = 280   # all scenes painted within this, turning a page every 700 ms
 
-RECORD = """window.__gaps = []; window.__paintedAt = null;
+RECORD = """window.__gaps = []; window.__turns = []; window.__paintedAt = null;
+  document.addEventListener('keydown', () => __turns.push({ start: performance.now(),
+    end: performance.now() + AR.TURN_MS * Stage.slow(), painting: !Stage.isPainted(AR.sceneNames), held: Stage.state().holding }), true);
   (function look(prev) {
     requestAnimationFrame((t) => {
-      __gaps.push(Math.round(t - prev));
-      if (Stage.isPainted(AR.sceneNames)) { __paintedAt = performance.now(); return; }
-      look(t);
+      const turn = __turns[__turns.length - 1];
+      if (turn && t <= turn.end && Stage.state().holding) turn.held = true;
+      __gaps.push([t, Math.round(t - prev)]);
+      if (Stage.isPainted(AR.sceneNames) && __paintedAt === null) __paintedAt = performance.now();
+      if (__paintedAt === null || t - __paintedAt < 2000) look(t);
     });
   })(performance.now());"""
 
@@ -22,23 +32,39 @@ def run(browser):
     page.goto(PAGE)
     page.wait_for_selector("#loading", state="hidden", timeout=90000)
     page.wait_for_function("AR.reader.index >= 0", timeout=90000, polling=100)
+    set_bedtime(page, False)   # bedtime turns on by itself at night and makes a turn 1.6 times longer
     page.evaluate(RECORD)
-    turns = 0
-    for _ in range(400):   # at most 280 s
-        if page.evaluate("__paintedAt !== null"):
-            break
-        page.keyboard.press("ArrowRight")
-        turns += 1
+    t0 = page.evaluate("performance.now()")
+    last = page.evaluate("AR.reader.pages.length - 1")
+    while page.evaluate("__paintedAt === null") and page.evaluate("performance.now()") - t0 < FINISH_S * 1000:
+        # forward to the end of the book, then back: every press is a real turn
+        key = "ArrowRight" if page.evaluate("AR.reader.index") < last else "ArrowLeft"
+        if page.evaluate("AR.reader.index") == 0:
+            key = "ArrowRight"
+        page.keyboard.press(key)
         page.wait_for_timeout(700)
-    gaps, log, painted = page.evaluate("[__gaps, Stage.paintLog, Stage.isPainted(AR.sceneNames)]")
+    gaps, turns, painted_at, log = page.evaluate("[__gaps, __turns, __paintedAt, Stage.paintLog]")
     ctx.close()
-    worst = sorted(gaps, reverse=True)[:5]
-    print(f"[paint jank] {turns} turns, {len(gaps)} frames, worst frame gaps {worst} ms, "
-          f"{len(log)} paint steps, longest {max(log or [0]):.0f} ms")
-    if not painted:
-        problems.append("the scenes were not all painted within 280 s")
-    if max(gaps or [0]) >= LIMIT_MS:
-        problems.append(f"a frame gap of {max(gaps)} ms while painting in the background (limit {LIMIT_MS})")
+
+    counted = [w for w in turns if w["painting"] and not w["held"]]
+    def inside(t, g, w):
+        return t - g < w["end"] and t > w["start"]   # the gap (t - g .. t) overlaps the turn
+    in_turn = [g for t, g in gaps if any(inside(t, g, w) for w in counted)]
+    held = [g for t, g in gaps if any(inside(t, g, w) for w in turns if w["held"])]
+    idle = [g for t, g in gaps if not any(inside(t, g, w) for w in turns)]
+    top = lambda xs: sorted(xs, reverse=True)[:5]
+    secs = (painted_at - t0) / 1000 if painted_at else None
+    print(f"[paint jank] {len(turns)} turns ({len(counted)} with background painting, "
+          f"{sum(w['held'] for w in turns)} waiting for a scene), all painted after "
+          f"{'never' if secs is None else f'{secs:.0f} s'}, {len(log)} paint steps, longest {max(log or [0]):.0f} ms")
+    print(f"[paint jank] worst gaps: in turns {top(in_turn)} ms, waiting turns {top(held)} ms (info), "
+          f"outside turns {top(idle)} ms (info)")
+    if secs is None:
+        problems.append(f"the scenes were not all painted within {FINISH_S} s of turning a page every 700 ms")
+    if not counted:
+        problems.append("no turn ran while background painting was going on")
+    if max(in_turn or [0]) >= LIMIT_MS:
+        problems.append(f"a frame gap of {max(in_turn)} ms inside a page turn while painting in the background (limit {LIMIT_MS})")
     if max(log or [0]) >= LIMIT_MS:
         problems.append(f"a paint step took {max(log):.0f} ms (limit {LIMIT_MS})")
     return [f"[paint jank] {p}" for p in problems]

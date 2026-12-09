@@ -42,7 +42,13 @@ window.AR = window.AR || {};
     let nextBird = 0, nextLeaf = 0;
     let surprise = null;  // F6: the one small surprise alive now, { kind, born, life }
 
-    // Paint plates in the background, one small step per tick (never during a walk).
+    // Paint plates in the background, one small step per tick, only while the reader is still.
+    // A step can keep the GPU busy for a while after it returns, so background painting waits during
+    // a walk, during a scene fade, and for SETTLE_MS after them.
+    // The scene the reader is waiting for (the old plate is held on screen, or the book is opening)
+    // does not wait: it paints even while the reader keeps turning pages, so it always arrives.
+    const SETTLE_MS = 150;
+    let stillSince = 0;   // performance.now() when the last walk or fade ended
     const queue = [];     // scene ids still to paint, next first
     const jobs = {};      // scene id -> { plate, next, onProgress } while being painted
     const callbacks = {}; // scene id -> callbacks to run once it is painted
@@ -74,7 +80,9 @@ window.AR = window.AR || {};
       if (queueTimer || !queue.length) return;
       queueTimer = setTimeout(() => {
         queueTimer = null;
-        if (!ready || walkT >= 0) { runQueue(); return; }   // not yet, or Father Brown is walking
+        const awaited = waiting || (pending !== null && queue[0] === pending);
+        const still = walkT < 0 && fadeFrom === null && performance.now() - stillSince >= SETTLE_MS;
+        if (!ready || (!awaited && !still)) { runQueue(); return; }
         runStep();
         runQueue();
       }, waiting ? 4 : (callbacks[queue[0]] ? 20 : 250));   // short gap when someone waits for this scene
@@ -202,7 +210,7 @@ window.AR = window.AR || {};
         drawPlate(plates[fadeFrom], 255, fadePan);
         drawn = { scene, pan: shownPan() };
         drawPlate(cur, 255 * k, drawn.pan);
-        if (k >= 1) fadeFrom = null;
+        if (k >= 1) { fadeFrom = null; stillSince = performance.now(); }
       } else {
         drawn = { scene, pan: shownPan() };
         drawPlate(cur, 255, drawn.pan);
@@ -229,6 +237,7 @@ window.AR = window.AR || {};
     // A walk ends (or is cut by the next one): note the time and run its done callback.
     function endWalk(cut) {
       const now = performance.now();
+      stillSince = now;
       if (walkEntry) { if (walkEntry.start === null) walkEntry.start = now; walkEntry.end = now; walkEntry.cut = cut; walkEntry = null; }
       const d = walkDone; walkDone = null;
       d && d();
@@ -269,10 +278,11 @@ window.AR = window.AR || {};
       },
       slow() { return slow; },
       // platePan: the pan of the plate on screen; fadePan: the pan of the old plate while it fades (null when none);
-      // drawn: the plate really drawn on top in the last frame, { scene, pan }
+      // drawn: the plate really drawn on top in the last frame, { scene, pan };
+      // holding: the old plate is held on screen while the reader waits for the new scene to be painted
       state() {
         return { offset: view.offset, pan: view.pan, walking: walkT >= 0, slow,
-          platePan: shownPan(), fadePan: fadeFrom ? fadePan : null, drawn };
+          platePan: shownPan(), fadePan: fadeFrom ? fadePan : null, drawn, holding: pending !== null };
       },
       walkCount: 0,   // for tests: how many walks were started (walkLog keeps only the last 50)
       walkLog,
