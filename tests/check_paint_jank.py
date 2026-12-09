@@ -1,13 +1,14 @@
 """B-006: painting the other scenes in the background never stalls a page turn. The reader turns a page every
 700 ms from the moment the book opens. Inside every turn (key press to the end of the turn, TURN_MS) while
 background painting is still going on, no gap between two frames reaches 300 ms. Turns made while the reader
-waits for a scene still being painted (the old plate held on screen) are not counted: that scene may paint during
-a turn. Painting still finishes while the reader keeps turning (background painting pauses during turns, so this
+waits for a scene still being painted (the old plate held on screen) have their own limit, 600 ms: that scene
+may paint during a turn (owner decision 2026-12-09). Painting still finishes while the reader keeps turning (background painting pauses during turns, so this
 checks the pause never starves it). Gaps outside turns are printed only."""
 from check import PAGE, watch
 from check_sync import set_bedtime
 
 LIMIT_MS = 300
+WAIT_LIMIT_MS = 600   # turns while the reader waits for an unpainted scene (owner decision 2026-12-09, see run)
 FINISH_S = 280   # all scenes painted within this, turning a page every 700 ms
 
 RECORD = """window.__gaps = []; window.__turns = []; window.__paintedAt = null;
@@ -50,6 +51,8 @@ def run(browser):
     def inside(t, g, w):
         return t - g < w["end"] and t > w["start"]   # the gap (t - g .. t) overlaps the turn
     in_turn = [g for t, g in gaps if any(inside(t, g, w) for w in counted)]
+    # Owner decision 2026-12-09: while the reader waits for an unpainted scene, that scene keeps painting during
+    # turns and walks, so it always arrives; a small hitch on those turns is accepted, up to WAIT_LIMIT_MS.
     held = [g for t, g in gaps if any(inside(t, g, w) for w in turns if w["held"])]
     idle = [g for t, g in gaps if not any(inside(t, g, w) for w in turns)]
     top = lambda xs: sorted(xs, reverse=True)[:5]
@@ -57,7 +60,7 @@ def run(browser):
     print(f"[paint jank] {len(turns)} turns ({len(counted)} with background painting, "
           f"{sum(w['held'] for w in turns)} waiting for a scene), all painted after "
           f"{'never' if secs is None else f'{secs:.0f} s'}, {len(log)} paint steps, longest {max(log or [0]):.0f} ms")
-    print(f"[paint jank] worst gaps: in turns {top(in_turn)} ms, waiting turns {top(held)} ms (info), "
+    print(f"[paint jank] worst gaps: in turns {top(in_turn)} ms, waiting turns {top(held)} ms, "
           f"outside turns {top(idle)} ms (info)")
     if secs is None:
         problems.append(f"the scenes were not all painted within {FINISH_S} s of turning a page every 700 ms")
@@ -65,6 +68,8 @@ def run(browser):
         problems.append("no turn ran while background painting was going on")
     if max(in_turn or [0]) >= LIMIT_MS:
         problems.append(f"a frame gap of {max(in_turn)} ms inside a page turn while painting in the background (limit {LIMIT_MS})")
+    if max(held or [0]) >= WAIT_LIMIT_MS:
+        problems.append(f"a frame gap of {max(held)} ms inside a turn while the reader waits for a scene (limit {WAIT_LIMIT_MS})")
     if max(log or [0]) >= LIMIT_MS:
         problems.append(f"a paint step took {max(log):.0f} ms (limit {LIMIT_MS})")
     reader_pace(browser, problems)
