@@ -1,6 +1,6 @@
 // Paints one scene's still backdrop (sky, sun, clouds, hills, sea, houses, ground) into an image.
 // Uses: AR.WORLD, AR.paint, AR.paletteFor, the global `brush`.
-// Adds: AR.plateSteps(p, sceneId, view) -> { steps, idle, finish, abort }, AR.paintPlate(p, sceneId, view) -> p5.Image.
+// Adds: AR.plateSteps(p, sceneId, view) -> { steps, idle, finish, abort }.
 //       view = { scale, top, offset }. Painting in steps lets the stage paint between frames.
 //       All plates are painted on ONE shared WEBGL canvas, so paint one plate at a time (finish or abort it first).
 window.AR = window.AR || {};
@@ -191,12 +191,5 @@ window.AR = window.AR || {};
         g = null;
       },
     };
-  };
-
-  // All steps at once (for callers that can wait).
-  AR.paintPlate = function paintPlate(p, id, view) {
-    const plate = AR.plateSteps(p, id, view);
-    plate.steps.forEach((run) => run());
-    return plate.finish();
   };
 })();
