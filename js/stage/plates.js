@@ -2,12 +2,17 @@
 // Uses: AR.WORLD, AR.paint, AR.paletteFor, the global `brush`.
 // I-002: the sky between the page text and the far hills carries scene art: a pale far ridge, cloud banks, flocks by
 //       day, a moon with a halo and a star field at night. Only scene palette colours; the part behind the text stays very light.
+// I-002 fix 2: on a tall phone the stage shows the world larger (see js/stage/stage.js), so the landscape starts just
+//       below the text. Then the plate holds only the part in view (from view.left), the far ridge is always painted,
+//       the sea gets more shimmer, a night sky gets a moon rising behind a dark,
+//       moonlit ridge. The sky behind the text is kept plain and light: its gradient
+//       runs down the whole screen and no cloud wash sits behind the text.
 // Adds: AR.plateSteps(p, sceneId, view) -> { steps, idle, finish, abort }.
-//       view = { scale, top, offset }. Painting in steps lets the stage paint between frames.
+//       view = { scale, top, left, offset }. Painting in steps lets the stage paint between frames.
 //       All plates are painted on ONE shared WEBGL canvas, so paint one plate at a time (finish or abort it first).
 window.AR = window.AR || {};
 (() => {
-  const { PW, GROUND, BOTTOM, EDGE } = AR.WORLD;   // PW: the plate is 1.5 worlds wide (the backdrop pans inside it)
+  const { W, PW, PAN_MAX, GROUND, BOTTOM, EDGE } = AR.WORLD;   // PW: the plate is 1.5 worlds wide (the backdrop pans inside it)
   const { fillShape, circlePts, blobPts, hillPoints, strokeLine } = AR.paint;
 
   function paintHouse(p, x, y, w, h, pal) {
@@ -28,8 +33,8 @@ window.AR = window.AR || {};
   // that holds up the page (B-006), and many short-lived canvases can crash the tab.
   let shared = null;
   let fence = null;   // the GPU signals this when it has finished the last step
-  function canvasFor(p) {
-    const w = Math.round(p.width * PW / AR.WORLD.W);
+  function canvasFor(p, scale) {
+    const w = Math.ceil(p.width + PAN_MAX * scale) + 2;   // the screen plus the furthest pan (and 2 px, so no blank column at the edge)
     if (shared && shared.width === w && shared.height === p.height) return shared;
     if (shared) shared.remove();
     shared = p.createGraphics(w, p.height, p.WEBGL);
@@ -44,7 +49,8 @@ window.AR = window.AR || {};
   // step seeds it again itself (seed of the scene + step number): the picture is the same
   // however the steps are spaced.
   AR.plateSteps = function plateSteps(p, id, view) {
-    const { scale, top } = view;
+    const { scale, top, left } = view;
+    const base = p.width / W, risen = scale > base + 1e-9;   // risen: the world is shown larger (tall phone)
     const pal = AR.paletteFor(id);
     let g = null;
     const seed = id.length * 97 + 13;
@@ -82,7 +88,7 @@ window.AR = window.AR || {};
 
     // setup (the plate itself is made in the first step, so brush.load(g) has something to load)
     steps.push(() => {
-      g = canvasFor(p);
+      g = canvasFor(p, scale);
       brush.load(g);
       g.background(pal.skyBottom);
       g.push();
@@ -90,8 +96,9 @@ window.AR = window.AR || {};
       brush.load();
     });
 
-    // sky: a smooth painted gradient (flat bands, top to the horizon)
-    const horizonPx = (372 - top) * scale;
+    // sky: a smooth painted gradient (flat bands, top to the horizon). When risen, the sky is only the strip
+    // behind the text, so the gradient runs down the whole screen: the text keeps the light top of the sky.
+    const horizonPx = risen ? p.height : (372 - top) * scale;
     const part = Math.ceil(Math.ceil(p.height / 3) / SKY_PARTS) * 3;
     for (let k = 0; k < SKY_PARTS; k++) {
       step(() => {
@@ -107,7 +114,7 @@ window.AR = window.AR || {};
     // world transform (a step that paints nothing)
     step(() => {
       g.scale(scale);
-      g.translate(0, -top);
+      g.translate(-left, -top);
     });
 
     // stars (night scenes)
@@ -135,16 +142,31 @@ window.AR = window.AR || {};
                           [70, -190, 0.7], [330, -320, 0.9], [520, -450, 0.8], [150, -570, 1]];
       const cc = p.color(pal.cloud);
       for (const [x, y, s] of cloudSpots) {
-        if (y < top - 40) continue;
+        if (y < top - 40 || (risen && y < 250)) continue;   // risen: nothing behind the text
         fillShape(blobPts(x * 1.5, y, 70 * s, 22 * s), cc, (y < gapTop ? 50 : 150) * pal.cloudOp, 0.25);
       }
     });
 
-    // a further, higher ridge of distant headland, very pale, behind the far hills
+    // risen, at night: a moon rising behind the far ridge (the ridge, painted next, hides its lower part).
+    // Its top stays below the text.
+    const MOON_X = 420;
     step(() => {
-      if (gap < 60) return;
-      const ridge = hillPoints(gapBottom - 34, 20, [[1, 0.6, 0.9], [4, 0.4, 2.2]]).concat([[PW + EDGE, 400], [-EDGE, 400]]);
-      fillShape(ridge, pal.far, night ? 200 : 175, 0.1);
+      if (!risen || !night) return;
+      fillShape(circlePts(MOON_X, 268, 22), p.color(255), 60, 0.1);
+      fillShape(circlePts(MOON_X, 268, 17), p.color(255), 225, 0.1);
+    });
+
+    // a further, higher ridge of distant headland, very pale, behind the far hills (the top of the landscape when risen)
+    step(() => {
+      if (gap < 60 && !risen) return;
+      const crest = hillPoints(gapBottom - 34, 20, [[1, 0.6, 0.9], [4, 0.4, 2.2]]);
+      if (!(risen && night)) { fillShape(crest.concat([[PW + EDGE, 400], [-EDGE, 400]]), pal.far, night ? 200 : 175, 0.1); return; }
+      // risen night: a dark headland (sea colour) against the lighter low sky, its crest caught by the moon
+      fillShape(crest.concat([[PW + EDGE, 400], [-EDGE, 400]]), pal.sea, 220, 0.1);
+      for (let i = 0; i + 3 < crest.length; i += 3) {
+        const [x1, y1] = crest[i], [x2, y2] = crest[i + 3];
+        strokeLine("2H", pal.shimmer, 1, x1, y1 + 1, x2, y2 + 1);
+      }
     });
 
     // fuller painted cloud banks: long bands, each with a few puffs stacked on top
@@ -202,9 +224,15 @@ window.AR = window.AR || {};
     step(() => fillShape(hillPoints(345, 46, [[1, 0.7, 0.3], [3, 0.3, 1.4]]).concat([[PW + EDGE, 400], [-EDGE, 400]]), pal.far, 220));
     step(() => fillShape([[-EDGE, 372], [PW + EDGE, 372], [PW + EDGE, 455], [-EDGE, 455]], pal.sea, 235, 0.03));
     step(() => {
-      for (let i = 0; i < 9; i++) {
-        const y = 381 + i * 7, x = (i * 97) % 750;
+      const n = risen ? 30 : 9;   // when risen the sea is bigger on screen: more strokes
+      for (let i = 0; i < n; i++) {
+        const y = 381 + (i % 9) * 7, x = (i * 97) % 750 + Math.floor(i / 9) * 41;
         strokeLine("2H", pal.shimmer, 1, x, y, x + 40 + (i * 31) % 70, y + 1);
+      }
+      if (!risen || !night) return;
+      for (let i = 0; i < 8; i++) {   // the moon's path on the sea, below it
+        const y = 378 + i * 9, w = 22 - i * 1.5;
+        strokeLine("2H", p.color(255), 1, MOON_X - w / 2 + (i % 2) * 4, y, MOON_X + w / 2 + (i % 2) * 4, y);
       }
     });
 

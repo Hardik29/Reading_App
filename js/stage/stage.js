@@ -7,11 +7,14 @@
 // - Every frame we show the plate (1.5 worlds wide; it pans inside its scene while Father Brown walks), then brush
 //   Father Brown, birds and leaves on top. A fixed random seed keeps his strokes steady.
 // - Scene colours come from css/scenes.css via AR.paletteFor, so the palette lives in one place.
+// - Framing (I-002): the world is WORLD_W wide and its BOTTOM sits at the screen bottom. On a tall narrow screen
+//   that leaves an empty sky under the text, so there the world is shown larger (centred on Father Brown) until
+//   the top of the landscape (SKYLINE) sits just below the text's half page (PAGE_FILL). Wide screens keep the whole world.
 //
 // Uses: AR.WORLD, AR.TURN_MS, AR.panFor, AR.paletteFor, AR.plateSteps, AR.paint, AR.drawNear, AR.drawHero, AR.particles, AR.surpriseArt, the global `brush`.
 // Adds: window.Stage = { walk, standAt, setScene, prepare, paintFirst, paintRest, isPainted, paintLog,
 //   setWaiting, setAmbient, surprise, setBedtime, slow, state, walkLog, walkCount, fit,
-//   plate, forget, current (the last three are for tests) }.
+//   plate, forget, current, view (the last four are for tests) }.
 window.AR = window.AR || {};
 {
   const { W: WORLD_W, GROUND, BOTTOM, STEP, EDGE } = AR.WORLD;
@@ -21,7 +24,7 @@ window.AR = window.AR || {};
   const sketch = (p) => {
     brush.instance(p);
 
-    const view = { scale: 1, top: 0, offset: 0, pan: 0, textBottom: 0 };  // pan: how far the backdrop plate has moved (inside its scene, never wraps); scale: pixels per world unit; top: world y at the top of the screen; offset: how far the world has scrolled; textBottom: world y of the page text's bottom edge
+    const view = { scale: 1, top: 0, left: 0, offset: 0, pan: 0, textBottom: 0 };  // pan: how far the backdrop plate has moved (inside its scene, never wraps); scale: pixels per world unit; top / left: world y / x at the top / left of the screen; offset: how far the world has scrolled; textBottom: world y of the page text's bottom edge
     let facing = 1;
     let walkT = -1;       // walk progress 0..1, or -1 when standing
     let walkFrom = 0, walkTo = 0, walkStart = 0, walkDone = null;
@@ -148,11 +151,28 @@ window.AR = window.AR || {};
       if (leafEvery[scene] && now > nextLeaf) { AR.particles.spawn("leaf", p.millis(), view); nextLeaf = now + leafEvery[scene] * (0.6 + Math.random() * 0.8) * slow * slow; wake(); }
     }, 1000);
 
+    // Framing: see the note at the top. Returns true if the scale, top or left changed.
+    const PAGE_FILL = 0.55;   // same as js/reader/pagination.js: text fills at most this much of #page
+    const SKYLINE = 246;      // world y of the top of the landscape (the far headland ridge in js/stage/plates.js)
+    const RISE_GAP = 14;      // px between the text's half page and the skyline
+    const MIN_VIEW = 260;     // never show less than this many world units across
     function measureWorld() {
-      view.scale = p.width / WORLD_W;
-      view.top = BOTTOM - p.height / view.scale;
+      const old = view.scale + "," + view.top + "," + view.left;
+      const base = p.width / WORLD_W;
+      const page = document.getElementById("page"), pr = page.getBoundingClientRect();
+      let scale = base;
+      if (pr.height > 0) {
+        const cs = getComputedStyle(page), pt = parseFloat(cs.paddingTop), pb = parseFloat(cs.paddingBottom);
+        const textLimit = pr.top - stageEl.getBoundingClientRect().top + pt + pb + (pr.height - pt - pb) * PAGE_FILL;   // bottom of the half-page text box (as #measure in pagination)
+        const fit = (p.height - textLimit - RISE_GAP) / (BOTTOM - SKYLINE);
+        scale = Math.max(base, Math.min(fit, p.width / MIN_VIEW));
+      }
+      view.scale = scale;
+      view.left = (WORLD_W - p.width / scale) / 2;
+      view.top = BOTTOM - p.height / scale;
       const box = document.getElementById("pageBox").getBoundingClientRect();   // F6: surprises are drawn below the text
       view.textBottom = view.top + (box.bottom - stageEl.getBoundingClientRect().top) / view.scale;
+      return old !== view.scale + "," + view.top + "," + view.left;
     }
 
     // The painted backdrop (1.5 worlds wide) slides left by pan world units, so it shows a different part of the picture.
@@ -172,7 +192,7 @@ window.AR = window.AR || {};
       p.push();
       p.translate(-p.width / 2, -p.height / 2);
       p.scale(view.scale);
-      p.translate(0, -view.top);
+      p.translate(-view.left, -view.top);
       p.randomSeed(11);
       AR.paint.strokeLine("2B", pal.figure, 1.4, -EDGE, GROUND, WORLD_W + EDGE, GROUND);
       const phase = reduceMotion ? 0 : now / 220 / slow;
@@ -217,7 +237,7 @@ window.AR = window.AR || {};
       }
 
       p.scale(view.scale);
-      p.translate(0, -view.top);
+      p.translate(-view.left, -view.top);
       const pal = AR.paletteFor(scene);
 
       // gentle life while reading
@@ -315,6 +335,7 @@ window.AR = window.AR || {};
       plate(id) { return plates[id]; },
       forget(id, done) { delete plates[id]; window.Stage.prepare(id, done); },
       current() { return scene; },
+      view() { return { scale: view.scale, top: view.top, left: view.left }; },
       setWaiting(on) {
         waiting = on;
         if (on) paper = getComputedStyle(document.documentElement).getPropertyValue("--paper").trim() || paper;
@@ -337,9 +358,9 @@ window.AR = window.AR || {};
         if (!ready) return;
         const r = stageEl.getBoundingClientRect();
         if (!r.width || !r.height || !p.width) return;
-        if (Math.round(r.width) === p.width && Math.round(r.height) === p.height) return;
-        p.resizeCanvas(r.width, r.height);
-        measureWorld();
+        const sameSize = Math.round(r.width) === p.width && Math.round(r.height) === p.height;
+        if (!sameSize) p.resizeCanvas(r.width, r.height);
+        if (!measureWorld() && sameSize) return;   // same size and same framing: the plates still fit
         for (const k of Object.keys(plates)) delete plates[k];
         for (const k of Object.keys(jobs)) { jobs[k].plate.abort(); delete jobs[k]; }   // painted at the old size
         wake();

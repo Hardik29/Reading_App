@@ -37,11 +37,10 @@ def top_shot(page):
 
 
 def band_rows(page):
-    """Screen rows of the stage band that holds the far hills and the top of the sea (world y 310..372)."""
-    w, h = page.evaluate("[innerWidth, innerHeight]")
-    scale = w / 600
-    top = 560 - h / scale
-    return round((310 - top) * scale), round((372 - top) * scale)
+    """Screen rows of the stage band that holds the far hills and the top of the sea (world y 310..372).
+    The framing comes from the stage (on a tall phone the world is shown larger, I-002 fix 2)."""
+    v = page.evaluate("Stage.view()")
+    return round((310 - v["top"]) * v["scale"]), round((372 - v["top"]) * v["scale"])
 
 
 def hills_shot(page):
