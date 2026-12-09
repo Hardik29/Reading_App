@@ -10,7 +10,7 @@ body.classic #read { --action-h: 64px; --page-ink: var(--ink); }
 [data-scene=twilight] { --star-op: .25; --page-muted: #5e2c26; }
 [data-scene=dark] { --star-op: .9; --page-ink: #eef0f5; --page-muted: #b9c2d6; }
 [data-scene=idea] { --star-op: .7; --page-ink: #eef0f5; --page-muted: #b9c2d6; }
-:root[data-theme=dark] #stage { filter: brightness(.45); }
+:root[data-theme=dark] #stage { filter: brightness(.42); }
 :root[data-theme=dark] { --page-ink: var(--ink); --page-muted: var(--muted); }
 
 /* Bedtime: the whole screen (scene and text) goes dimmer, warmer and softer. The palette stays the same. */

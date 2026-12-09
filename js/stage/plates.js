@@ -1,7 +1,7 @@
 // Paints one scene's still backdrop (sky, sun, clouds, hills, sea, houses, ground) into an image.
 // Uses: AR.WORLD, AR.paint, AR.paletteFor, the global `brush`.
-// I-002: the sky between the page text and the far hills carries scene art: faint cloud bands, far birds by day,
-//       a moon and more stars at night. Only scene palette colours; the part behind the text stays very light.
+// I-002: the sky between the page text and the far hills carries scene art: a pale far ridge, cloud banks, flocks by
+//       day, a moon with a halo and a star field at night. Only scene palette colours; the part behind the text stays very light.
 // Adds: AR.plateSteps(p, sceneId, view) -> { steps, idle, finish, abort }.
 //       view = { scale, top, offset }. Painting in steps lets the stage paint between frames.
 //       All plates are painted on ONE shared WEBGL canvas, so paint one plate at a time (finish or abort it first).
@@ -140,18 +140,31 @@ window.AR = window.AR || {};
       }
     });
 
-    // long, faint cloud bands across the empty sky
+    // a further, higher ridge of distant headland, very pale, behind the far hills
     step(() => {
       if (gap < 60) return;
-      const cc = p.color(pal.cloud);
-      const bands = [[200, 0.1, 210, 9, 55], [650, 0.32, 240, 10, 80], [380, 0.56, 200, 8, 95], [770, 0.78, 190, 7, 100]];
-      for (const [x, f, rx, ry, a] of bands) fillShape(blobPts(x, gapTop + gap * f, rx, ry), cc, a * Math.max(0.5, pal.cloudOp), 0.3);
+      const ridge = hillPoints(gapBottom - 34, 20, [[1, 0.6, 0.9], [4, 0.4, 2.2]]).concat([[PW + EDGE, 400], [-EDGE, 400]]);
+      fillShape(ridge, pal.far, night ? 200 : 175, 0.1);
+    });
+
+    // fuller painted cloud banks: long bands, each with a few puffs stacked on top
+    step(() => {
+      if (gap < 60) return;
+      const cc = p.color(pal.cloud), op = Math.max(0.5, pal.cloudOp);
+      const bands = [[180, 0.08, 230, 10, 80], [660, 0.2, 250, 11, 110], [400, 0.36, 220, 11, 140], [850, 0.42, 200, 10, 140],
+                     [140, 0.52, 210, 11, 160], [720, 0.66, 220, 11, 170], [430, 0.82, 200, 10, 175], [60, 0.9, 170, 8, 150]];
+      for (const [x, f, rx, ry, a] of bands) {
+        const y = gapTop + gap * f;
+        fillShape(blobPts(x, y, rx, ry), cc, a * op, 0.3);
+        fillShape(blobPts(x - rx * 0.3, y - ry * 1.1, rx * 0.4, ry * 1.2), cc, a * 0.8 * op, 0.3);
+        fillShape(blobPts(x + rx * 0.25, y - ry * 0.9, rx * 0.3, ry), cc, a * 0.7 * op, 0.3);
+      }
     });
 
     // far birds in small flocks (day)
     step(() => {
       if (gap < 60 || night) return;
-      const flocks = [[260, 0.25, 4], [610, 0.45, 3], [450, 0.68, 5]];
+      const flocks = [[200, 0.18, 4], [560, 0.3, 5], [820, 0.42, 3], [330, 0.55, 5], [700, 0.7, 4], [450, 0.85, 3]];
       for (const [x, f, n] of flocks) {
         for (let i = 0; i < n; i++) {
           const bx = x + i * 17 + (i % 2) * 6, by = gapTop + gap * f + ((i * 7) % 11) - 5;
@@ -161,14 +174,27 @@ window.AR = window.AR || {};
       }
     });
 
-    // a moon and more stars (night)
+    // a moon with a pale painted halo, and a field of stars (night)
     step(() => {
       if (gap < 60 || !night) return;
-      fillShape(circlePts(450, gapTop + gap * 0.3, 15), p.color(255), 215, 0.1);
+      const my = gapTop + gap * 0.3;
+      fillShape(circlePts(450, my, 40), p.color(255), 38, 0.1);
+      fillShape(circlePts(450, my, 26), p.color(255), 70, 0.1);
+      fillShape(circlePts(450, my, 17), p.color(255), 225, 0.1);
       g.noStroke();
-      for (let i = 0; i < 40; i++) {
-        g.fill(255, 120 + (i % 3) * 45);
-        g.circle((i * 211) % PW, gapTop + ((i * 97) % Math.round(gap)), 1.2 + (i % 3) * 0.5);
+      for (let i = 0; i < 130; i++) {
+        g.fill(255, 170 + (i % 3) * 40);
+        g.circle((i * 211) % PW, gapTop + ((i * 97) % Math.round(gap)), 1.5 + (i % 3) * 0.6);
+      }
+    });
+
+    // a few brighter stars with small crossed rays (night)
+    step(() => {
+      if (gap < 60 || !night) return;
+      for (let i = 0; i < 11; i++) {
+        const sx = 40 + i * 80 + (i % 3) * 20, sy = gapTop + gap * (0.1 + ((i * 37) % 80) / 100), r = 4 + (i % 2);
+        strokeLine("2H", p.color(255), 1, sx - r, sy, sx + r, sy);
+        strokeLine("2H", p.color(255), 1, sx, sy - r, sx, sy + r);
       }
     });
 
