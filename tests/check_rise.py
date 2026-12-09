@@ -4,7 +4,9 @@ The text is paginated into a half-page box (PAGE_FILL 0.55 of #page's content he
 top of the landscape (the far headland ridge, world y SKYLINE) must sit 0..40 px below that line, and 70 px
 below the line the screen (text hidden) must already be landscape, not sky. The laptop reader column
 (620x800, also taller than wide) follows the same rule. The world is never shown smaller than at the
-normal framing (the whole 600-unit world across the screen)."""
+normal framing (the whole 600-unit world across the screen).
+Turning the phone sideways (844x390, short and wide) keeps the normal framing, and turning it back gives the
+same tall framing as before (the plates are repainted for it)."""
 import io
 
 from PIL import Image
@@ -77,7 +79,27 @@ def check_size(browser, size, w, h, scenes):
             problems.append(f"{size} {scene}: 70 px below the text is still sky ({changed:.0%} landscape, want 50 %+)")
         if v["scale"] < base - 1e-6:
             problems.append(f"{size} {scene}: world shown smaller than normal (scale {v['scale']:.3f} < {base:.3f})")
+    if size == "phone":
+        problems += rotate(page, v)
     ctx.close()
+    return problems
+
+
+def rotate(page, tall):
+    """Sideways and back: the framing follows the screen, and comes back to the tall one."""
+    problems = []
+    views = []
+    for w, h in ((844, 390), (390, 844)):
+        page.set_viewport_size({"width": w, "height": h})
+        page.wait_for_timeout(1500)   # the reader re-fits 200 ms after a resize
+        page.wait_for_function("Stage.isPainted([Stage.current()])", timeout=90000, polling=500)
+        views.append(page.evaluate("[Stage.view(), document.getElementById('stage').getBoundingClientRect().width]"))
+    (side, side_w), (back, _) = views
+    print(f"[rise] sideways scale {side['scale']:.2f} (normal {side_w / 600:.2f}), back {back['scale']:.2f} (was {tall['scale']:.2f})")
+    if abs(side["scale"] - side_w / 600) > 1e-6:
+        problems.append(f"phone sideways: scale {side['scale']:.3f}, want the normal {side_w / 600:.3f}")
+    if any(abs(back[k] - tall[k]) > 1e-6 for k in ("scale", "top", "left")):
+        problems.append(f"phone turned back: framing {back}, want {tall}")
     return problems
 
 
