@@ -67,4 +67,37 @@ def run(browser):
         problems.append(f"a frame gap of {max(in_turn)} ms inside a page turn while painting in the background (limit {LIMIT_MS})")
     if max(log or [0]) >= LIMIT_MS:
         problems.append(f"a paint step took {max(log):.0f} ms (limit {LIMIT_MS})")
+    reader_pace(browser, problems)
     return [f"[paint jank] {p}" for p in problems]
+
+
+def reader_pace(browser, problems):
+    """A reader who rests 2-4 s on a page and then turns. In the 700 ms run above most steps paint the scene the
+    reader waits for (turns not counted), so few background steps run there. Here background painting runs while
+    the reader rests, and a turn can start while a step still keeps the GPU busy. Same rule: inside every turn
+    with background painting, no frame gap reaches LIMIT_MS."""
+    ctx = browser.new_context(viewport={"width": 390, "height": 844})
+    page = ctx.new_page()
+    watch(page, problems)
+    page.goto(PAGE)
+    page.wait_for_selector("#loading", state="hidden", timeout=90000)
+    page.wait_for_function("AR.reader.index >= 0", timeout=90000, polling=100)
+    set_bedtime(page, False)
+    page.evaluate(RECORD)
+    for i in range(12):
+        if page.evaluate("Stage.isPainted(AR.sceneNames)"):
+            break
+        page.wait_for_timeout(2000 + 2000 * (i % 3) // 2)   # 2, 3, 4 s, again and again
+        page.keyboard.press("ArrowRight")
+    page.wait_for_timeout(1500)
+    gaps, turns = page.evaluate("[__gaps, __turns]")
+    ctx.close()
+    counted = [w for w in turns if w["painting"] and not w["held"]]
+    worst = [max([g for t, g in gaps if t - g < w["end"] and t > w["start"]] or [0]) for w in counted]
+    print(f"[paint jank] reader pace: {len(turns)} turns, {len(counted)} with background painting, "
+          f"worst gaps {sorted(worst, reverse=True)[:5]} ms")
+    if not counted:
+        problems.append("reader pace: no turn ran while background painting was going on")
+    if max(worst or [0]) >= LIMIT_MS:
+        problems.append(f"reader pace: a frame gap of {max(worst)} ms inside a page turn while painting "
+                        f"in the background (limit {LIMIT_MS})")
