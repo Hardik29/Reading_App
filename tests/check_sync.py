@@ -56,8 +56,12 @@ def hills_shot(page):
 def edge_ratio(page):
     """Jump between the two right-most columns of the hills and sea, compared with the median jump between
     neighbouring columns. At the biggest pan the right edge of the plate sits at the screen edge: a plate that
-    ended early (a blank strip, a cut) makes this far bigger than 1; smooth art stays near 1."""
+    ended early (a blank strip, a cut) makes this far bigger than 1; smooth art stays near 1.
+    Birds, leaves and surprises fly through this band at random, so they are switched off for the shot."""
+    page.evaluate("Stage.setAmbient(false)")
+    page.wait_for_timeout(300)   # one frame without them
     im = hills_shot(page)
+    page.evaluate("Stage.setAmbient(AR.settings.ambient)")
     w, h = im.size
     px = im.load()
     jumps = []
