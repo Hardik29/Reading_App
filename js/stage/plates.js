@@ -1,5 +1,7 @@
 // Paints one scene's still backdrop (sky, sun, clouds, hills, sea, houses, ground) into an image.
 // Uses: AR.WORLD, AR.paint, AR.paletteFor, the global `brush`.
+// I-002: the sky between the page text and the far hills carries scene art: faint cloud bands, far birds by day,
+//       a moon and more stars at night. Only scene palette colours; the part behind the text stays very light.
 // Adds: AR.plateSteps(p, sceneId, view) -> { steps, idle, finish, abort }.
 //       view = { scale, top, offset }. Painting in steps lets the stage paint between frames.
 //       All plates are painted on ONE shared WEBGL canvas, so paint one plate at a time (finish or abort it first).
@@ -122,14 +124,51 @@ window.AR = window.AR || {};
     // sun or moon
     step(() => fillShape(circlePts(pal.discX, pal.discY, 62), pal.disc, 235, 0.04));
 
-    // clouds: soft washes spread up the sky
+    // The empty sky under the text (from half the screen down to the far hills), in world units
+    const gapTop = top + 0.52 * p.height / scale, gapBottom = 300, gap = gapBottom - gapTop;
+    const skyc = p.color(pal.skyTop);
+    const night = (p.red(skyc) + p.green(skyc) + p.blue(skyc)) / 3 < 110;
+
+    // clouds: soft washes spread up the sky (fainter where the page text sits)
     step(() => {
       const cloudSpots = [[90, 250, 0.9], [420, 210, 0.7], [230, 80, 0.8], [500, -60, 1],
                           [70, -190, 0.7], [330, -320, 0.9], [520, -450, 0.8], [150, -570, 1]];
       const cc = p.color(pal.cloud);
       for (const [x, y, s] of cloudSpots) {
         if (y < top - 40) continue;
-        fillShape(blobPts(x * 1.5, y, 70 * s, 22 * s), cc, 150 * pal.cloudOp, 0.25);
+        fillShape(blobPts(x * 1.5, y, 70 * s, 22 * s), cc, (y < gapTop ? 50 : 150) * pal.cloudOp, 0.25);
+      }
+    });
+
+    // long, faint cloud bands across the empty sky
+    step(() => {
+      if (gap < 60) return;
+      const cc = p.color(pal.cloud);
+      const bands = [[200, 0.1, 210, 9, 55], [650, 0.32, 240, 10, 80], [380, 0.56, 200, 8, 95], [770, 0.78, 190, 7, 100]];
+      for (const [x, f, rx, ry, a] of bands) fillShape(blobPts(x, gapTop + gap * f, rx, ry), cc, a * Math.max(0.5, pal.cloudOp), 0.3);
+    });
+
+    // far birds in small flocks (day)
+    step(() => {
+      if (gap < 60 || night) return;
+      const flocks = [[260, 0.25, 4], [610, 0.45, 3], [450, 0.68, 5]];
+      for (const [x, f, n] of flocks) {
+        for (let i = 0; i < n; i++) {
+          const bx = x + i * 17 + (i % 2) * 6, by = gapTop + gap * f + ((i * 7) % 11) - 5;
+          strokeLine("2H", pal.bird, 1, bx - 5, by - 3, bx, by);
+          strokeLine("2H", pal.bird, 1, bx, by, bx + 5, by - 3);
+        }
+      }
+    });
+
+    // a moon and more stars (night)
+    step(() => {
+      if (gap < 60 || !night) return;
+      fillShape(circlePts(450, gapTop + gap * 0.3, 15), p.color(255), 215, 0.1);
+      g.noStroke();
+      for (let i = 0; i < 40; i++) {
+        g.fill(255, 120 + (i % 3) * 45);
+        g.circle((i * 211) % PW, gapTop + ((i * 97) % Math.round(gap)), 1.2 + (i % 3) * 0.5);
       }
     });
 
