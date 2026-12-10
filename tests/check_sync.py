@@ -37,11 +37,10 @@ def top_shot(page):
 
 
 def band_rows(page):
-    """Screen rows of the stage band that holds the far hills and the top of the sea (world y 310..372)."""
-    w, h = page.evaluate("[innerWidth, innerHeight]")
-    scale = w / 600
-    top = 560 - h / scale
-    return round((310 - top) * scale), round((372 - top) * scale)
+    """Screen rows of the stage band that holds the far hills and the top of the sea (world y 310..372).
+    The framing comes from the stage (on a tall phone the world is shown larger, I-002 fix 2)."""
+    v = page.evaluate("Stage.view()")
+    return round((310 - v["top"]) * v["scale"]), round((372 - v["top"]) * v["scale"])
 
 
 def hills_shot(page):
@@ -56,8 +55,12 @@ def hills_shot(page):
 def edge_ratio(page):
     """Jump between the two right-most columns of the hills and sea, compared with the median jump between
     neighbouring columns. At the biggest pan the right edge of the plate sits at the screen edge: a plate that
-    ended early (a blank strip, a cut) makes this far bigger than 1; smooth art stays near 1."""
+    ended early (a blank strip, a cut) makes this far bigger than 1; smooth art stays near 1.
+    Birds, leaves and surprises fly through this band at random, so they are switched off for the shot."""
+    page.evaluate("Stage.setAmbient(false)")
+    page.wait_for_timeout(300)   # one frame without them
     im = hills_shot(page)
+    page.evaluate("Stage.setAmbient(AR.settings.ambient)")
     w, h = im.size
     px = im.load()
     jumps = []
@@ -206,6 +209,7 @@ def run(browser):
     # into a new scene: the old plate keeps its pan while it fades, and after the fade the new plate pans again
     # (see fade_pan). Runs after the long-task check: repainting is slow.
     fade_pan(page, problems)
+    held_in_fade(page, problems)
     page.context.close()
 
     # reduced motion: no flip, no walk, arrive at once
@@ -281,6 +285,68 @@ def fade_pan(page, problems):
         if not same(t["platePan"], want2) or not same(t["pan"], want2) or same(t["platePan"], s["platePan"]):
             problems.append(f"next turn in the new scene (from page {i + 1}, painted {painted}): platePan {s['platePan']} -> "
                             f"{t['platePan']}, pan {t['pan']}, want {want2} (moved)")
+
+
+def held_in_fade(page, problems):
+    """B-007: a scene fade is running (into B, painted) when the reader jumps on to page c, whose scene C is not
+    painted yet. While C paints, the plate on screen (B, still fading in) stays at B's own pan, never at c's pan;
+    when C's plate arrives it fades in from B at B's pan, and after that platePan === pan === panFor(c).
+    Stage.state().drawn is the plate each frame really drew on top and its pan, so a draw that skips shownPan()
+    shows up here."""
+    a, c = page.evaluate("""(() => { const P = AR.reader.pages, n = P.length, id = (i) => P[i].scene.scene;
+      for (let a = 0; a + 1 < n; a++) {
+        const b = a + 1;
+        if (AR.panFor(b).run === AR.panFor(a).run || id(a) === id(b)) continue;
+        for (let c = b + 2; c < n; c++)
+          if (id(c) !== id(b) && id(c) !== id(a) && AR.panFor(c).pan !== AR.panFor(b).pan && AR.panFor(c).pan > 0) return [a, c];
+      }
+      return [-1, -1]; })()""")
+    if a < 0:
+        problems.append("held in fade: no two scene changes to test with")
+        return
+    b = a + 1
+    sb, sc, pan_b, pan_c = page.evaluate(f"""[AR.reader.pages[{b}].scene.scene, AR.reader.pages[{c}].scene.scene,
+      AR.panFor({b}).pan, AR.panFor({c}).pan]""")
+    page.evaluate(f"AR.goTo({a}, false)")
+    idle(page)
+    page.wait_for_function(f"Stage.isPainted([{sb!r}])", timeout=120000, polling=500)
+    page.evaluate(f"Stage.forget({sc!r})")
+    page.evaluate("""window.__frames = []; window.__fadeDone = false;
+      (function look() {
+        const s = Stage.state();
+        __frames.push([Stage.current(), s.fadePan, s.platePan, s.pan, s.drawn]);
+        if (Stage.current() === %r && s.fadePan === null && __frames.some((f) => f[0] === %r && f[1] !== null)) { __fadeDone = true; return; }
+        requestAnimationFrame(() => setTimeout(look, 0));
+      })();""" % (sc, sc))
+    page.keyboard.press("ArrowRight")   # into B: its plate is painted, so the fade starts at once
+    page.wait_for_function("Stage.state().fadePan !== null", timeout=10000, polling=20)
+    page.evaluate(f"AR.goTo({c}, false)")   # on to C while that fade still runs
+    mid = page.evaluate("Stage.state().fadePan !== null")
+    page.wait_for_function("__fadeDone", timeout=120000, polling=200)
+    frames = page.evaluate("__frames")
+    on_b = [f for f in frames if f[0] == sb]
+    into_c = [f for f in frames if f[0] == sc and f[1] is not None]
+    after = [f for f in frames if f[0] == sc and f[1] is None]
+    print(f"[sync] held in fade: pages {a} -> {b} ({sb}, pan {pan_b}) -> {c} ({sc}, pan {pan_c}), jump during the fade {mid}, "
+          f"{len(on_b)} frames on B, {len(into_c)} fading into C, after {after[-1:]}")
+    if not mid:
+        problems.append("held in fade: the fade into B had ended before the jump to C (no fade running)")
+    bad = sorted({round(f[2], 2) for f in on_b if not same(f[2], pan_b)})
+    bad += sorted({round(f[4]["pan"], 2) for f in frames if f[4]["scene"] == sb and not same(f[4]["pan"], pan_b)})
+    if bad:
+        problems.append(f"held in fade: plate B moved while C was painting: pans {bad}, want {pan_b}")
+    bad = sorted({round(f[1], 2) for f in into_c if not same(f[1], pan_b)})
+    if bad:
+        problems.append(f"held in fade: plate B moved while fading out to C: pans {bad}, want {pan_b}")
+    bad = sorted({round(f[4]["pan"], 2) for f in frames if f[4]["scene"] == sc and not same(f[4]["pan"], pan_c)})
+    if bad:
+        problems.append(f"held in fade: plate C drawn at pans {bad} while fading in, want {pan_c}")
+    if not into_c or not after or not all(same(after[-1][k], pan_c) for k in (2, 3)):
+        problems.append(f"held in fade: after the fade into C the plate is at {after[-1:]}, want platePan === pan === {pan_c}")
+    idle(page)
+    s = page.evaluate("Stage.state()")
+    if not same(s["platePan"], pan_c) or not same(s["pan"], pan_c):
+        problems.append(f"held in fade: at rest platePan {s['platePan']}, pan {s['pan']}, want {pan_c}")
 
 
 def open_pan(browser, problems):

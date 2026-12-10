@@ -153,7 +153,7 @@ File split details, test design for new features, exact surprise list for F6 wit
   compares phone + laptop screenshots before/after. Tests may get path updates only; no check
   removed or loosened.
 - Order after cleanup: F7, F6, I3, I2, then the Hindi Panchatantra book.
-- F6 surprises: at most one per scene, never two scenes in a row, random page in the middle of the
+- F6 surprises (owner changed 2026-12-08: now one every 6-8 text pages, 10-12 at bedtime; the per-scene rule below is replaced): at most one per scene, never two scenes in a row, random page in the middle of the
   scene, drawn with p5.brush on the stage only (never over text), off when Living Pages is off,
   rarer in bedtime mode. List: fox crossing, lamp flicker, a second bird flock, falling star (night).
 - F7 "Last time" card: on reopening after 8+ hours away, one card above the page with the current

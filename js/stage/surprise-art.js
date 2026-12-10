@@ -6,7 +6,7 @@ window.AR = window.AR || {};
 (() => {
   const { W: WORLD_W, GROUND } = AR.WORLD;
   const { washShape, strokeLine, circlePts, blobPts } = AR.paint;
-  const LIFE = { fox: 6000, lamp: 2500, flock: 9000, star: 1800 };
+  const LIFE = { fox: 6000, lamp: 2500, flock: 9000, star: 1800, moth: 4000, wisp: 4500 };
 
   // a stroke or shape point is never higher than the text bottom
   const low = (view, y) => Math.max(y, view.textBottom + 4);
@@ -55,7 +55,34 @@ window.AR = window.AR || {};
     washShape(circlePts(x, y, 4), pal.disc);
   }
 
-  const DRAW = { flock, fox, lamp, star };
+  // a moth circles in the room, a looping brushed flight with a flutter
+  function moth(p, pal, t, view) {
+    const cx = 120 + t * 160, cy = low(view, view.textBottom + 50 + Math.sin(t * 5) * 14);
+    const x = cx + Math.sin(t * 26) * 22, y = low(view, cy + Math.sin(t * 39) * 12);
+    const f = Math.abs(Math.sin(t * 90));   // wing beat: 0 closed, 1 open
+    const w = 6 + 14 * f, h = 14 - 6 * f;
+    for (const d of [-1, 1]) {
+      // upper wing (big) and lower wing (small), dark so it reads on the pale room
+      washShape([[x, y], [x + d * w, low(view, y - h)], [x + d * (w + 4), low(view, y - h * 0.2)], [x + d * w * 0.6, low(view, y + 3)]], pal.figure);
+      washShape([[x, y + 1], [x + d * w * 0.7, low(view, y + 3)], [x + d * w * 0.5, low(view, y + 10)], [x, low(view, y + 6)]], pal.bird);
+    }
+    strokeLine("2B", pal.figure, 2.2, x, low(view, y - 5), x, low(view, y + 9));
+    strokeLine("pen", pal.figure, 0.9, x, low(view, y - 5), x - 5, low(view, y - 12));
+    strokeLine("pen", pal.figure, 0.9, x, low(view, y - 5), x + 5, low(view, y - 12));
+  }
+
+  // a slow curl of mist rises and thins away, for the remembering scene
+  function wisp(p, pal, t, view) {
+    const x0 = 200 + Math.sin(t * 3) * 30, y0 = low(view, view.textBottom + 90 - t * 30);
+    let px = x0, py = y0;
+    for (let k = 1; k <= 6; k++) {
+      const nx = x0 + Math.sin(t * 4 + k * 0.9) * (10 + k * 4), ny = low(view, y0 - k * 9);
+      strokeLine("charcoal", pal.disc, Math.max(0.9, 3.6 - k * 0.4) * Math.sin(Math.PI * t), px, py, nx, ny);
+      px = nx; py = ny;
+    }
+  }
+
+  const DRAW = { flock, fox, lamp, star, moth, wisp };
 
   function draw(p, pal, kind, t, view) {
     p.randomSeed(23);

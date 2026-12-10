@@ -7,11 +7,14 @@
 // - Every frame we show the plate (1.5 worlds wide; it pans inside its scene while Father Brown walks), then brush
 //   Father Brown, birds and leaves on top. A fixed random seed keeps his strokes steady.
 // - Scene colours come from css/scenes.css via AR.paletteFor, so the palette lives in one place.
+// - Framing (I-002): the world is WORLD_W wide and its BOTTOM sits at the screen bottom. On a tall narrow screen
+//   that leaves an empty sky under the text, so there the world is shown larger (centred on Father Brown) until
+//   the top of the landscape (SKYLINE) sits just below the text's half page (PAGE_FILL). Wide screens keep the whole world.
 //
 // Uses: AR.WORLD, AR.TURN_MS, AR.panFor, AR.paletteFor, AR.plateSteps, AR.paint, AR.drawNear, AR.drawHero, AR.particles, AR.surpriseArt, the global `brush`.
 // Adds: window.Stage = { walk, standAt, setScene, prepare, paintFirst, paintRest, isPainted, paintLog,
 //   setWaiting, setAmbient, surprise, setBedtime, slow, state, walkLog, walkCount, fit,
-//   plate, forget, current (the last three are for tests) }.
+//   plate, forget, current, view (the last four are for tests) }.
 window.AR = window.AR || {};
 {
   const { W: WORLD_W, GROUND, BOTTOM, STEP, EDGE } = AR.WORLD;
@@ -21,7 +24,7 @@ window.AR = window.AR || {};
   const sketch = (p) => {
     brush.instance(p);
 
-    const view = { scale: 1, top: 0, offset: 0, pan: 0, textBottom: 0 };  // pan: how far the backdrop plate has moved (inside its scene, never wraps); scale: pixels per world unit; top: world y at the top of the screen; offset: how far the world has scrolled; textBottom: world y of the page text's bottom edge
+    const view = { scale: 1, top: 0, left: 0, offset: 0, pan: 0, textBottom: 0 };  // pan: how far the backdrop plate has moved (inside its scene, never wraps); scale: pixels per world unit; top / left: world y / x at the top / left of the screen; offset: how far the world has scrolled; textBottom: world y of the page text's bottom edge
     let facing = 1;
     let walkT = -1;       // walk progress 0..1, or -1 when standing
     let walkFrom = 0, walkTo = 0, walkStart = 0, walkDone = null;
@@ -29,6 +32,7 @@ window.AR = window.AR || {};
     let curRun = -1;      // which run of pages with one scene we are in (see AR.panFor); the pan restarts at 0 in a new one
     let fadePan = 0, fadeMs = 0;   // the old scene's plate keeps its own pan while it fades out
     let heldPan = null;   // while the new scene is still being painted, the old plate stays at this pan
+    let drawn = { scene: null, pan: null };  // for tests: the plate drawn on top in the last frame, and its pan
     let walkEntry = null; // the walkLog entry of the walk now running
     const walkLog = [];   // for tests: { to, start, end, cut } of the last 50 walks (times from performance.now())
     let scene = "seafront", fadeFrom = null, fadeStart = 0;
@@ -41,7 +45,13 @@ window.AR = window.AR || {};
     let nextBird = 0, nextLeaf = 0;
     let surprise = null;  // F6: the one small surprise alive now, { kind, born, life }
 
-    // Paint plates in the background, one small step per tick (never during a walk).
+    // Paint plates in the background, one small step per tick, only while the reader is still.
+    // A step can keep the GPU busy for a while after it returns, so background painting waits during
+    // a walk, during a scene fade, and for SETTLE_MS after them.
+    // The scene the reader is waiting for (the old plate is held on screen, or the book is opening)
+    // does not wait: it paints even while the reader keeps turning pages, so it always arrives.
+    const SETTLE_MS = 150;
+    let stillSince = 0;   // performance.now() when the last walk or fade ended
     const queue = [];     // scene ids still to paint, next first
     const jobs = {};      // scene id -> { plate, next, onProgress } while being painted
     const callbacks = {}; // scene id -> callbacks to run once it is painted
@@ -73,16 +83,29 @@ window.AR = window.AR || {};
       if (queueTimer || !queue.length) return;
       queueTimer = setTimeout(() => {
         queueTimer = null;
-        if (!ready || walkT >= 0) { runQueue(); return; }   // not yet, or Father Brown is walking
+        const awaited = waiting || (pending !== null && queue[0] === pending);
+        const still = walkT < 0 && fadeFrom === null && performance.now() - stillSince >= SETTLE_MS;
+        if (!ready || (!awaited && !still)) { runQueue(); return; }
         runStep();
         runQueue();
       }, waiting ? 4 : (callbacks[queue[0]] ? 20 : 250));   // short gap when someone waits for this scene
+    }
+
+    // All plates share one canvas (see AR.plateSteps), so only the first scene in the queue may be
+    // half painted. A scene pushed back from the front starts again from its first step later.
+    function restart(id) {
+      const job = jobs[id];
+      if (!job || !job.next) return;
+      job.plate.abort();
+      job.plate = AR.plateSteps(p, id, view);
+      job.next = 0;
     }
 
     function addToQueue(id, front) {
       if (plates[id]) return;
       const i = queue.indexOf(id);
       if (front) {
+        if (i !== 0 && queue.length) restart(queue[0]);
         if (i > 0) queue.splice(i, 1);
         if (i !== 0) queue.unshift(id);
       } else if (i < 0) queue.push(id);
@@ -128,11 +151,28 @@ window.AR = window.AR || {};
       if (leafEvery[scene] && now > nextLeaf) { AR.particles.spawn("leaf", p.millis(), view); nextLeaf = now + leafEvery[scene] * (0.6 + Math.random() * 0.8) * slow * slow; wake(); }
     }, 1000);
 
+    // Framing: see the note at the top. Returns true if the scale, top or left changed.
+    const PAGE_FILL = 0.55;   // same as js/reader/pagination.js: text fills at most this much of #page
+    const SKYLINE = 246;      // world y of the top of the landscape (the far headland ridge in js/stage/plates.js)
+    const RISE_GAP = 14;      // px between the text's half page and the skyline
+    const MIN_VIEW = 260;     // never show less than this many world units across
     function measureWorld() {
-      view.scale = p.width / WORLD_W;
-      view.top = BOTTOM - p.height / view.scale;
+      const old = view.scale + "," + view.top + "," + view.left;
+      const base = p.width / WORLD_W;
+      const page = document.getElementById("page"), pr = page.getBoundingClientRect();
+      let scale = base;
+      if (pr.height > 0) {
+        const cs = getComputedStyle(page), pt = parseFloat(cs.paddingTop), pb = parseFloat(cs.paddingBottom);
+        const textLimit = pr.top - stageEl.getBoundingClientRect().top + pt + pb + (pr.height - pt - pb) * PAGE_FILL;   // bottom of the half-page text box (as #measure in pagination)
+        const fit = (p.height - textLimit - RISE_GAP) / (BOTTOM - SKYLINE);
+        scale = Math.max(base, Math.min(fit, p.width / MIN_VIEW));
+      }
+      view.scale = scale;
+      view.left = (WORLD_W - p.width / scale) / 2;
+      view.top = BOTTOM - p.height / scale;
       const box = document.getElementById("pageBox").getBoundingClientRect();   // F6: surprises are drawn below the text
       view.textBottom = view.top + (box.bottom - stageEl.getBoundingClientRect().top) / view.scale;
+      return old !== view.scale + "," + view.top + "," + view.left;
     }
 
     // The painted backdrop (1.5 worlds wide) slides left by pan world units, so it shows a different part of the picture.
@@ -152,7 +192,7 @@ window.AR = window.AR || {};
       p.push();
       p.translate(-p.width / 2, -p.height / 2);
       p.scale(view.scale);
-      p.translate(0, -view.top);
+      p.translate(-view.left, -view.top);
       p.randomSeed(11);
       AR.paint.strokeLine("2B", pal.figure, 1.4, -EDGE, GROUND, WORLD_W + EDGE, GROUND);
       const phase = reduceMotion ? 0 : now / 220 / slow;
@@ -188,14 +228,16 @@ window.AR = window.AR || {};
       if (fadeFrom && plates[fadeFrom]) {
         const k = Math.min(1, (now - fadeStart) / fadeMs);
         drawPlate(plates[fadeFrom], 255, fadePan);
-        drawPlate(cur, 255 * k, shownPan());
-        if (k >= 1) fadeFrom = null;
+        drawn = { scene, pan: shownPan() };
+        drawPlate(cur, 255 * k, drawn.pan);
+        if (k >= 1) { fadeFrom = null; stillSince = performance.now(); }
       } else {
-        drawPlate(cur, 255, shownPan());
+        drawn = { scene, pan: shownPan() };
+        drawPlate(cur, 255, drawn.pan);
       }
 
       p.scale(view.scale);
-      p.translate(0, -view.top);
+      p.translate(-view.left, -view.top);
       const pal = AR.paletteFor(scene);
 
       // gentle life while reading
@@ -215,6 +257,7 @@ window.AR = window.AR || {};
     // A walk ends (or is cut by the next one): note the time and run its done callback.
     function endWalk(cut) {
       const now = performance.now();
+      stillSince = now;
       if (walkEntry) { if (walkEntry.start === null) walkEntry.start = now; walkEntry.end = now; walkEntry.cut = cut; walkEntry = null; }
       const d = walkDone; walkDone = null;
       d && d();
@@ -254,10 +297,12 @@ window.AR = window.AR || {};
         view.offset = pageIndex * STEP; view.pan = target.pan; facing = 1; wake();
       },
       slow() { return slow; },
-      // platePan: the pan of the plate on screen; fadePan: the pan of the old plate while it fades (null when none)
+      // platePan: the pan of the plate on screen; fadePan: the pan of the old plate while it fades (null when none);
+      // drawn: the plate really drawn on top in the last frame, { scene, pan };
+      // holding: the old plate is held on screen while the reader waits for the new scene to be painted
       state() {
         return { offset: view.offset, pan: view.pan, walking: walkT >= 0, slow,
-          platePan: shownPan(), fadePan: fadeFrom ? fadePan : null };
+          platePan: shownPan(), fadePan: fadeFrom ? fadePan : null, drawn, holding: pending !== null };
       },
       walkCount: 0,   // for tests: how many walks were started (walkLog keeps only the last 50)
       walkLog,
@@ -290,6 +335,7 @@ window.AR = window.AR || {};
       plate(id) { return plates[id]; },
       forget(id, done) { delete plates[id]; window.Stage.prepare(id, done); },
       current() { return scene; },
+      view() { return { scale: view.scale, top: view.top, left: view.left }; },
       setWaiting(on) {
         waiting = on;
         if (on) paper = getComputedStyle(document.documentElement).getPropertyValue("--paper").trim() || paper;
@@ -297,7 +343,7 @@ window.AR = window.AR || {};
       },
       isPainted(ids) { return ids.every((id) => plates[id]); },
       setAmbient(on) { ambientOn = on; if (!on) { AR.particles.clear(); surprise = null; } wake(); },
-      // F6: start one small surprise (fox, lamp, flock, star). false if it would not show: ambient off, reduced motion, busy, or no lamp here.
+      // F6: start one small surprise (fox, lamp, flock, star, moth, wisp). false if it would not show: ambient off, reduced motion, busy, or no lamp here.
       surprise(kind) {
         if (!ready || !ambientOn || reduceMotion || waiting || surprise || !AR.surpriseArt.LIFE[kind]) return false;
         if (kind === "lamp" && AR.paletteFor(pending || scene).lampOp <= 0.05) return false;
@@ -312,9 +358,9 @@ window.AR = window.AR || {};
         if (!ready) return;
         const r = stageEl.getBoundingClientRect();
         if (!r.width || !r.height || !p.width) return;
-        if (Math.round(r.width) === p.width && Math.round(r.height) === p.height) return;
-        p.resizeCanvas(r.width, r.height);
-        measureWorld();
+        const sameSize = Math.round(r.width) === p.width && Math.round(r.height) === p.height;
+        if (!sameSize) p.resizeCanvas(r.width, r.height);
+        if (!measureWorld() && sameSize) return;   // same size and same framing: the plates still fit
         for (const k of Object.keys(plates)) delete plates[k];
         for (const k of Object.keys(jobs)) { jobs[k].plate.abort(); delete jobs[k]; }   // painted at the old size
         wake();
