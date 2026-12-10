@@ -1,5 +1,6 @@
 """F6 small surprises: rhythm rules, they show while reading, and none with Living Pages off or reduced motion."""
 from check import PAGE, watch
+from check_paint_jank import GPU_ARGS, renderer
 
 # Owner decision 2026-12-08 (T-016): a surprise every 6-8 text pages (10-12 at bedtime), kind from the scene mood.
 # The old rule (one per scene, never two scenes in a row) is gone on purpose.
@@ -49,7 +50,7 @@ def open_reader(browser, problems, motion="no-preference"):
     page = browser.new_page(viewport={"width": 390, "height": 844}, reduced_motion=motion)
     watch(page, problems)
     page.add_init_script("localStorage.setItem('ambient-reading', JSON.stringify({started: true, word: -1}))")
-    page.add_init_script("window.__long = []; new PerformanceObserver((l) => l.getEntries().forEach((e) => __long.push(e.duration))).observe({entryTypes: ['longtask']})")
+    page.add_init_script("window.__long = []; new PerformanceObserver((l) => l.getEntries().forEach((e) => __long.push([e.startTime, e.duration]))).observe({entryTypes: ['longtask']})")
     page.goto(PAGE)
     page.click("#readBtn")
     page.wait_for_function("AR.reader.index >= 0", timeout=90000)
@@ -57,28 +58,42 @@ def open_reader(browser, problems, motion="no-preference"):
     return page
 
 
+# The stage is holding the old plate, or the page's scene is not the current one.
+WAITING = """() => {
+  const pg = AR.reader.pages[AR.reader.index];
+  return Stage.state().holding || !!(pg && pg.scene && pg.scene.scene !== Stage.current());
+}"""
+
+
 def read_through(page):
+    """Turn every page. Returns (checked, skipped): long-task ms per turn, split by whether the stage
+    was holding/waiting for an unpainted scene during that turn. A long task belongs to the turn whose
+    time window holds its start (the observer reports late, so we match by time)."""
     n = page.evaluate("AR.reader.pages.length")
+    turns = []   # [start, end, waiting]
     for _ in range(n):
+        t0 = page.evaluate("performance.now()")
         page.keyboard.press("ArrowRight")
-        page.wait_for_timeout(400)
+        waiting = page.evaluate(WAITING)
+        page.wait_for_timeout(200)
+        waiting = page.evaluate(WAITING) or waiting
+        page.wait_for_timeout(200)
+        waiting = page.evaluate(WAITING) or waiting
+        turns.append([t0, page.evaluate("performance.now()"), waiting])
+    page.wait_for_timeout(500)
+    longs = page.evaluate("__long")   # [[start, duration]]
+    checked, skipped = [], []
+    for i, (t0, t1, waiting) in enumerate(turns):
+        end = turns[i + 1][0] if i + 1 < len(turns) else t1 + 500
+        worst = max([d for st, d in longs if t0 <= st < end], default=0)
+        (skipped if waiting else checked).append(worst)
+    return checked, skipped
 
 
-def run(browser):
-    problems = []
-    page = open_reader(browser, problems)
-    r = page.evaluate(SEEDS)
-    problems += r["bad"]
-    if r["variety"] < 2:
-        problems.append("plan not varied across seeds")
-    if r["dayOut"]:
-        problems.append(f"{r['dayOut']} day plans outside {r['lo']}..{r['hi']} surprises")
-    if r["bedOut"]:
-        problems.append(f"{r['bedOut']} bedtime plans outside the 10-12 page count")
-
+def read_check(page, problems):
     page.evaluate("AR.goTo(0, false)")
-    page.evaluate("AR.surprises.replan(); __long.length = 0")   # forget long tasks from opening the book
-    read_through(page)
+    page.evaluate("AR.surprises.replan()")
+    checked, skipped = read_through(page)
     shown = page.evaluate("AR.surprises.shown")
     mood = page.evaluate("AR.surprises.MOOD")
     scenes = page.evaluate("AR.reader.pages.map((pg) => pg.scene && pg.scene.scene)")
@@ -92,13 +107,56 @@ def run(browser):
     gaps = [b - a for a, b in zip(ords, ords[1:])]
     if any(g < 6 for g in gaps):
         problems.append(f"shown surprises less than 6 text pages apart: {gaps}")
-    long = page.evaluate("Math.max(0, ...__long)")
+    # Owner decision 2026-12-09: a small hitch is accepted on turns where the stage is holding/waiting
+    # for an unpainted scene (the reader outruns background painting). check_paint_jank asserts those
+    # turns < 600 ms on the real GPU. Here every normal turn must stay under 300 ms.
+    print(f"surprises: {len(checked)} turns checked (worst {max(checked, default=0):.0f} ms), "
+          f"{len(skipped)} waiting turns skipped (worst {max(skipped, default=0):.0f} ms, info only)")
+    long = max(checked, default=0)
     if long > 300:
         problems.append(f"long task of {long:.0f} ms while surprises ran")
+    if len(checked) * 2 < len(checked) + len(skipped):
+        problems.append(f"only {len(checked)} of {len(checked) + len(skipped)} turns checked for long tasks")
+
+
+def run(browser):
+    problems = []
+    # The read-through runs first, in its own real-GPU Chromium (same ruling as check_paint_jank, Task 4),
+    # before any page opens on the passed-in browser: that software GL page keeps painting scenes in the
+    # background and its CPU load alone caused 150-340 ms long tasks on the GPU page (measured, no paint step
+    # or surprise overlapped them). Long tasks are measured where readers have a GPU; the other parts stay on
+    # the browser passed in.
+    try:
+        gpu = browser.browser_type.launch(args=GPU_ARGS)
+    except Exception as e:
+        problems.append(f"could not start Chromium on the GPU ({GPU_ARGS}): {e}")
+        gpu = None
+    if gpu:
+        try:
+            gpage = open_reader(gpu, problems)
+            gl = renderer(gpage)
+            print(f"surprises: read-through on {gl}")
+            if "SwiftShader" in gl or "no webgl2" in gl:
+                problems.append(f"the GPU browser renders in software ({gl}): start it on a real GPU")
+            else:
+                read_check(gpage, problems)
+            gpage.close()
+        finally:
+            gpu.close()
+
+    page = open_reader(browser, problems)
+    r = page.evaluate(SEEDS)
+    problems += r["bad"]
+    if r["variety"] < 2:
+        problems.append("plan not varied across seeds")
+    if r["dayOut"]:
+        problems.append(f"{r['dayOut']} day plans outside {r['lo']}..{r['hi']} surprises")
+    if r["bedOut"]:
+        problems.append(f"{r['bedOut']} bedtime plans outside the 10-12 page count")
 
     # Living Pages off: no new surprise
-    before = len(shown)
     page.evaluate("AR.goTo(0, false)")
+    before = page.evaluate("AR.surprises.shown.length")
     page.click("#fontBtn")
     page.click("#ambToggle")
     page.evaluate("AR.surprises.replan()")
