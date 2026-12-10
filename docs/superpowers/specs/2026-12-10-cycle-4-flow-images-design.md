@@ -1,6 +1,6 @@
 # Cycle 4: Flow images + p5.brush emotion (design)
 
-Status: waiting for owner approval.
+Status: approved by the owner 2026-12-10.
 
 ## Why
 The owner wants the scenes to look more beautiful (I-005). Google Flow images give the beauty; p5.brush gives the emotion on top.
@@ -70,5 +70,5 @@ Bedtime and dark mode dim all image layers with the existing `#stage` brightness
 ## The builder's calls
 File names, exact sizes, cut-out method, stroke details.
 
-## Owner approval needed
+## CLAUDE.md change (approved and done 2026-12-10)
 CLAUDE.md line "Use p5.brush for all visuals" becomes "Flow images for scenes; p5.brush for emotion and surprises".
