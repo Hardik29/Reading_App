@@ -5,7 +5,8 @@ from PIL import Image
 
 from check import PAGE, watch
 
-SKY = (20, 420, 370, 560)
+# landscape band below the text (ridge, hills, sea since the scene rose); the dim check is unchanged
+LANDSCAPE = (20, 420, 370, 560)
 TEXT = (26, 90, 364, 380)
 
 
@@ -34,25 +35,25 @@ def shot(browser, problems, hour, toggle=False):
     state = page.get_attribute("html", "data-bedtime")
     png = page.screenshot()
     page.close()
-    return state, mean(png, SKY), mean(png, TEXT)
+    return state, mean(png, LANDSCAPE), mean(png, TEXT)
 
 
 def run(browser):
     problems = []
-    day_state, day_sky, day_text = shot(browser, problems, 12)
-    night_state, night_sky, night_text = shot(browser, problems, 22)
-    tog_state, tog_sky, tog_text = shot(browser, problems, 12, toggle=True)
-    print(f"day sky {day_sky:.1f} text {day_text:.1f} | night sky {night_sky:.1f} text {night_text:.1f} "
-          f"| toggle sky {tog_sky:.1f} text {tog_text:.1f}")
+    day_state, day_land, day_text = shot(browser, problems, 12)
+    night_state, night_land, night_text = shot(browser, problems, 22)
+    tog_state, tog_land, tog_text = shot(browser, problems, 12, toggle=True)
+    print(f"day land {day_land:.1f} text {day_text:.1f} | night land {night_land:.1f} text {night_text:.1f} "
+          f"| toggle land {tog_land:.1f} text {tog_text:.1f}")
     if day_state != "off":
         problems.append(f"noon: data-bedtime {day_state!r}, want 'off'")
     if night_state != "on":
         problems.append(f"22:00: data-bedtime {night_state!r}, want 'on'")
     if tog_state != "on":
         problems.append(f"toggle at noon: data-bedtime {tog_state!r}, want 'on'")
-    for name, sky, text in (("22:00", night_sky, night_text), ("toggle", tog_sky, tog_text)):
-        if sky > 0.85 * day_sky:
-            problems.append(f"{name}: sky {sky:.1f} not dimmed vs day {day_sky:.1f}")
+    for name, land, text in (("22:00", night_land, night_text), ("toggle", tog_land, tog_text)):
+        if land > 0.85 * day_land:
+            problems.append(f"{name}: land {land:.1f} not dimmed vs day {day_land:.1f}")
         if text > 0.85 * day_text:
             problems.append(f"{name}: text area {text:.1f} not dimmed vs day {day_text:.1f}")
     return problems
